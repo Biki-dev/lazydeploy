@@ -23,8 +23,17 @@ pub const HISTORY_VISIBLE_ROWS: usize = 6;
 pub const MIN_TERM_WIDTH: u16 = 80;
 pub const MIN_TERM_HEIGHT: u16 = 30;
 
+pub const PROVIDER_CHOICES: [Option<ProviderKind>; 5] = [
+    None,
+    Some(ProviderKind::Vercel),
+    Some(ProviderKind::Render),
+    Some(ProviderKind::Fly),
+    Some(ProviderKind::Railway),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
+    ProviderSelect,
     Services,
     HistoryLogs,
 }
@@ -377,6 +386,7 @@ pub struct AppState {
     pub registry: ProviderRegistry,
     pub demo_mode: bool,
     pub screen: Screen,
+    pub provider_select_idx: usize,
     pub theme: Theme,
     pub help_open: bool,
     pub should_quit: bool,
@@ -405,7 +415,8 @@ impl AppState {
             accounts,
             registry,
             demo_mode,
-            screen: Screen::Services,
+            screen: Screen::ProviderSelect,
+            provider_select_idx: 0,
             theme,
             help_open: false,
             should_quit: false,
@@ -525,7 +536,7 @@ impl AppState {
         let mut effects = Vec::new();
 
         match self.screen {
-            Screen::Services => {
+            Screen::ProviderSelect | Screen::Services => {
                 let interval = Duration::from_secs(self.config.polling.services_interval_secs);
                 if !self.accounts.is_empty()
                     && !self.services.refreshing
@@ -614,8 +625,80 @@ impl AppState {
         }
 
         match self.screen {
+            Screen::ProviderSelect => self.handle_provider_select_key(key),
             Screen::Services => self.handle_services_key(key),
             Screen::HistoryLogs => self.handle_history_logs_key(key),
+        }
+    }
+
+    fn enter_services_for_choice(&mut self, idx: usize) {
+        let clamped = idx.min(PROVIDER_CHOICES.len() - 1);
+        self.provider_select_idx = clamped;
+        self.services.provider_filter = PROVIDER_CHOICES[clamped];
+        self.services.selected_idx = 0;
+        self.services.clamp_selection();
+        self.screen = Screen::Services;
+    }
+
+    fn handle_provider_select_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let max_idx = PROVIDER_CHOICES.len() - 1;
+        match key.code {
+            KeyCode::Char('q') => {
+                self.should_quit = true;
+                Vec::new()
+            }
+            KeyCode::Char('?') => {
+                self.help_open = true;
+                Vec::new()
+            }
+            KeyCode::Char('t') => {
+                let next_kind = self.theme.kind.next();
+                self.theme = Theme::new(next_kind, self.theme.no_color);
+                self.set_toast(format!("theme: {}", next_kind.name()), ToastKind::Info);
+                Vec::new()
+            }
+            KeyCode::Char('r') => {
+                if self.accounts.is_empty() {
+                    self.set_toast(
+                        "no accounts configured · run `lazydeploy provider add` or `--demo`",
+                        ToastKind::Warn,
+                    );
+                    return Vec::new();
+                }
+                self.services.refreshing = true;
+                self.services.last_poll_at = self.now_inst;
+                vec![Effect::FetchAllServices {
+                    request_id: self.next_request_id(),
+                }]
+            }
+            KeyCode::Char('j') | KeyCode::Down | KeyCode::Char('l') | KeyCode::Right => {
+                if self.provider_select_idx < max_idx {
+                    self.provider_select_idx += 1;
+                }
+                Vec::new()
+            }
+            KeyCode::Char('k') | KeyCode::Up | KeyCode::Char('h') | KeyCode::Left => {
+                self.provider_select_idx = self.provider_select_idx.saturating_sub(1);
+                Vec::new()
+            }
+            KeyCode::Char('g') => {
+                self.provider_select_idx = 0;
+                Vec::new()
+            }
+            KeyCode::Char('G') => {
+                self.provider_select_idx = max_idx;
+                Vec::new()
+            }
+            KeyCode::Char(c @ '1'..='5') => {
+                let idx = (c as usize) - ('1' as usize);
+                self.enter_services_for_choice(idx);
+                Vec::new()
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                self.enter_services_for_choice(self.provider_select_idx);
+                Vec::new()
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -653,6 +736,14 @@ impl AppState {
         match key.code {
             KeyCode::Char('q') => {
                 self.should_quit = true;
+                Vec::new()
+            }
+            KeyCode::Esc => {
+                self.provider_select_idx = PROVIDER_CHOICES
+                    .iter()
+                    .position(|p| *p == self.services.provider_filter)
+                    .unwrap_or(0);
+                self.screen = Screen::ProviderSelect;
                 Vec::new()
             }
             KeyCode::Char('?') => {

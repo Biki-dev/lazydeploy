@@ -409,6 +409,16 @@ fn snapshot_stage0_services_table_and_no_color() {
         now,
     );
 
+    // App starts on ProviderSelect; verify landing screen then press Enter for All Providers
+    let landing = render_to_string(&mut state, 100, 32);
+    assert!(landing.contains("select provider"));
+    assert!(landing.contains("All Providers"));
+    assert!(landing.contains("Vercel"));
+    assert!(landing.contains("Render"));
+    assert!(landing.contains("Fly.io"));
+    assert!(landing.contains("Railway"));
+
+    state.handle_event(key(KeyCode::Enter));
     let screen = render_to_string(&mut state, 100, 32);
     assert!(screen.contains("read-only · services"));
     assert!(screen.contains("Render"));

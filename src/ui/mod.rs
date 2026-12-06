@@ -1,4 +1,5 @@
 pub mod history_logs_view;
+pub mod provider_select_view;
 pub mod services_view;
 pub mod widgets;
 
@@ -29,6 +30,7 @@ pub fn draw(frame: &mut Frame, state: &mut AppState) {
     }
 
     match state.screen {
+        Screen::ProviderSelect => provider_select_view::draw(frame, area, state),
         Screen::Services => services_view::draw(frame, area, state),
         Screen::HistoryLogs => history_logs_view::draw(frame, area, state),
     }
@@ -55,6 +57,15 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, state: &AppState) {
     frame.render_widget(block, popup);
 
     let rows: Vec<(&str, &str)> = match state.screen {
+        Screen::ProviderSelect => vec![
+            ("j / k, ↑ / ↓", "move between providers"),
+            ("Enter / Space", "open services for selected provider"),
+            ("1 - 5", "quick-open All / Vercel / Render / Fly.io / Railway"),
+            ("r", "refresh all provider accounts"),
+            ("t", "cycle theme (green / amber / ice)"),
+            ("?", "toggle help"),
+            ("q", "quit"),
+        ],
         Screen::Services => vec![
             ("j / k, ↑ / ↓", "select service"),
             ("g / G", "top / bottom"),
@@ -64,6 +75,7 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, state: &AppState) {
             ("e", "cycle environment filter"),
             ("r", "refresh inventory now"),
             ("o", "open provider dashboard URL"),
+            ("Esc", "back to provider selection"),
             ("t", "cycle theme (green / amber / ice)"),
             ("?", "toggle help"),
             ("q", "quit"),

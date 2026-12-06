@@ -2,7 +2,7 @@ use chrono::{Duration, TimeZone, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::{Duration as StdDuration, Instant};
 
-use lazydeploy::app::{AppEvent, AppState, Effect, Stage1Pane};
+use lazydeploy::app::{AppEvent, AppState, Effect, Screen, Stage1Pane};
 use lazydeploy::config::{init_config, add_account, AccountConfig, Config, LogConfig};
 use lazydeploy::domain::{
     Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode, LogPage,
@@ -643,4 +643,32 @@ fn config_init_and_add_enforce_restrictive_permissions() {
     }
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn provider_select_screen_filters_services_and_p_still_cycles() {
+    let mut state = AppState::new(
+        Config::default(),
+        demo_accounts(),
+        ProviderRegistry::demo(),
+        true,
+    );
+    assert_eq!(state.screen, Screen::ProviderSelect);
+
+    // Move down twice: 0=All -> 1=Vercel -> 2=Render, then Enter
+    state.handle_event(key(KeyCode::Char('j')));
+    state.handle_event(key(KeyCode::Char('j')));
+    state.handle_event(key(KeyCode::Enter));
+
+    assert_eq!(state.screen, Screen::Services);
+    assert_eq!(state.services.provider_filter, Some(ProviderKind::Render));
+
+    // `p` on services page still cycles providers (Render -> Fly)
+    state.handle_event(key(KeyCode::Char('p')));
+    assert_eq!(state.services.provider_filter, Some(ProviderKind::Fly));
+
+    // `Esc` returns to ProviderSelect with matching selection
+    state.handle_event(key(KeyCode::Esc));
+    assert_eq!(state.screen, Screen::ProviderSelect);
+    assert_eq!(state.provider_select_idx, 3);
 }

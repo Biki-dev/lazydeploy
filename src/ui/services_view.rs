@@ -71,6 +71,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
         footer_line(
             &[
                 ("o", "open url"),
+                ("Esc", "providers"),
                 ("t", "theme"),
                 ("?", "help"),
                 ("q", "quit"),

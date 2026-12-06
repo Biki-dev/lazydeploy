@@ -38,6 +38,15 @@ impl ProviderKind {
         }
     }
 
+    pub fn icon(self) -> &'static str {
+        match self {
+            ProviderKind::Vercel => "▲",
+            ProviderKind::Render => "◆",
+            ProviderKind::Fly => "✦",
+            ProviderKind::Railway => "⬢",
+        }
+    }
+
     pub fn from_str_loose(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "vercel" => Some(ProviderKind::Vercel),

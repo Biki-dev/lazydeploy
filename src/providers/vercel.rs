@@ -1,6 +1,7 @@
 use chrono::{DateTime, TimeZone, Utc};
 use reqwest::Client;
 use serde::Deserialize;
+use std::collections::HashMap;
 use url::Url;
 
 use crate::config::AccountConfig;
@@ -19,6 +20,42 @@ pub struct VercelAdapter {
 impl VercelAdapter {
     pub fn new(client: Client) -> Self {
         Self { client }
+    }
+
+    async fn fetch_team_slugs(&self, token: &str) -> HashMap<String, String> {
+        let Ok(url) = Url::parse(&format!("{VERCEL_API_BASE}/v2/teams?limit=100")) else {
+            return HashMap::new();
+        };
+        let Ok(resp) = self.client.get(url).bearer_auth(token).send().await else {
+            return HashMap::new();
+        };
+        if !resp.status().is_success() {
+            return HashMap::new();
+        }
+        let Ok(parsed) = resp.json::<VercelTeamsResponse>().await else {
+            return HashMap::new();
+        };
+        parsed
+            .teams
+            .into_iter()
+            .map(|t| (t.id, t.slug))
+            .collect()
+    }
+
+    async fn fetch_user_scope(&self, token: &str) -> (Option<String>, Option<String>) {
+        let Ok(url) = Url::parse(&format!("{VERCEL_API_BASE}/v2/user")) else {
+            return (None, None);
+        };
+        let Ok(resp) = self.client.get(url).bearer_auth(token).send().await else {
+            return (None, None);
+        };
+        if !resp.status().is_success() {
+            return (None, None);
+        }
+        let Ok(parsed) = resp.json::<VercelUserResponse>().await else {
+            return (None, None);
+        };
+        (parsed.user.username, parsed.user.default_team_id)
     }
 }
 
@@ -56,7 +93,7 @@ impl ProviderAdapter for VercelAdapter {
             let resp = self
                 .client
                 .get(url)
-                .bearer_auth(token)
+                .bearer_auth(&token)
                 .send()
                 .await
                 .map_err(map_reqwest_error)?;
@@ -72,13 +109,43 @@ impl ProviderAdapter for VercelAdapter {
                     message: format!("invalid vercel projects response: {e}"),
                 })?;
 
+            let (team_slugs, (username, default_team_id)) = if parsed.projects.is_empty() {
+                (HashMap::new(), (None, None))
+            } else {
+                let c1 = self.client.clone();
+                let t1 = token.clone();
+                let teams_fut = tokio::spawn(async move {
+                    VercelAdapter::new(c1).fetch_team_slugs(&t1).await
+                });
+                let c2 = self.client.clone();
+                let t2 = token.clone();
+                let user_fut = tokio::spawn(async move {
+                    VercelAdapter::new(c2).fetch_user_scope(&t2).await
+                });
+                let teams = teams_fut.await.unwrap_or_default();
+                let user = user_fut.await.unwrap_or((None, None));
+                (teams, user)
+            };
+
             let now = Utc::now();
             let services = parsed
                 .projects
                 .into_iter()
                 .map(|p| {
+                    let latest = p.latest_deployments.first();
+                    let inspector_url = latest.and_then(|d| d.inspector_url.as_deref());
+                    let dash = resolve_project_dashboard_url(
+                        &p.name,
+                        p.account_id.as_deref(),
+                        account.team_id.as_deref(),
+                        &team_slugs,
+                        username.as_deref(),
+                        default_team_id.as_deref(),
+                        inspector_url,
+                    );
+
                     let latest = p.latest_deployments.into_iter().next();
-                    let (status, raw_status, commit, dep_id, deployed_at, env, url) =
+                    let (status, raw_status, commit, dep_id, deployed_at, env) =
                         if let Some(d) = latest {
                             let st = normalize_vercel_state(d.ready_state.as_deref());
                             let raw = d.ready_state.clone();
@@ -90,10 +157,7 @@ impl ProviderAdapter for VercelAdapter {
                                 .unwrap_or_else(|| "-".to_string());
                             let ts = d.created_at.and_then(millis_to_utc);
                             let env = d.target.unwrap_or_else(|| "prod".to_string());
-                            let dash = d
-                                .inspector_url
-                                .unwrap_or_else(|| format!("https://vercel.com/{}", p.name));
-                            (st, raw, commit, Some(d.id), ts, env, dash)
+                            (st, raw, commit, Some(d.id), ts, env)
                         } else {
                             (
                                 DeploymentStatus::Stopped,
@@ -102,7 +166,6 @@ impl ProviderAdapter for VercelAdapter {
                                 None,
                                 None,
                                 "prod".to_string(),
-                                format!("https://vercel.com/{}", p.name),
                             )
                         };
 
@@ -119,7 +182,7 @@ impl ProviderAdapter for VercelAdapter {
                         deployment_id: dep_id,
                         deployed_at,
                         last_refresh: now,
-                        dashboard_url: url,
+                        dashboard_url: dash,
                         stale: false,
                     }
                 })
@@ -329,6 +392,49 @@ fn millis_to_utc(ms: i64) -> Option<DateTime<Utc>> {
     Utc.timestamp_millis_opt(ms).single()
 }
 
+fn resolve_project_dashboard_url(
+    project_name: &str,
+    project_account_id: Option<&str>,
+    configured_team_id: Option<&str>,
+    team_slugs: &HashMap<String, String>,
+    username: Option<&str>,
+    default_team_id: Option<&str>,
+    inspector_url: Option<&str>,
+) -> String {
+    let scope = project_account_id
+        .and_then(|id| team_slugs.get(id).cloned())
+        .or_else(|| configured_team_id.and_then(|id| team_slugs.get(id).cloned()))
+        .or_else(|| {
+            let is_team_owner = project_account_id
+                .map(|id| id.starts_with("team_"))
+                .unwrap_or(false);
+            if !is_team_owner {
+                username.map(ToOwned::to_owned)
+            } else {
+                None
+            }
+        })
+        .or_else(|| default_team_id.and_then(|id| team_slugs.get(id).cloned()))
+        .or_else(|| inspector_url.and_then(extract_vercel_scope))
+        .or_else(|| username.map(ToOwned::to_owned));
+
+    match scope {
+        Some(s) if !s.is_empty() => format!("https://vercel.com/{s}/{project_name}"),
+        _ => format!("https://vercel.com/{project_name}"),
+    }
+}
+
+fn extract_vercel_scope(url_str: &str) -> Option<String> {
+    let parsed = Url::parse(url_str).ok()?;
+    let mut segments = parsed.path_segments()?;
+    let first = segments.next()?.trim();
+    if first.is_empty() {
+        None
+    } else {
+        Some(first.to_string())
+    }
+}
+
 #[derive(Deserialize)]
 struct VercelProjectsResponse {
     #[serde(default)]
@@ -340,8 +446,33 @@ struct VercelProjectsResponse {
 struct VercelProject {
     id: String,
     name: String,
+    account_id: Option<String>,
     #[serde(default)]
     latest_deployments: Vec<VercelLatestDeployment>,
+}
+
+#[derive(Deserialize)]
+struct VercelTeamsResponse {
+    #[serde(default)]
+    teams: Vec<VercelTeam>,
+}
+
+#[derive(Deserialize)]
+struct VercelTeam {
+    id: String,
+    slug: String,
+}
+
+#[derive(Deserialize)]
+struct VercelUserResponse {
+    user: VercelUser,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VercelUser {
+    username: Option<String>,
+    default_team_id: Option<String>,
 }
 
 #[derive(Deserialize)]

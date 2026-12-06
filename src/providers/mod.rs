@@ -1,0 +1,192 @@
+pub mod demo;
+pub mod fly;
+pub mod railway;
+pub mod render;
+pub mod vercel;
+
+use chrono::Utc;
+use reqwest::{header::HeaderMap, Client, StatusCode};
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::backoff::parse_rate_limit_retry_after;
+use crate::config::AccountConfig;
+use crate::domain::{
+    Deployment, DeploymentPage, LogMode, LogPage, LogQuery, ProviderCapabilities, ProviderError,
+    ProviderKind, ServiceSummary,
+};
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Unified read-only adapter contract implemented by each PaaS provider.
+pub trait ProviderAdapter: Send + Sync {
+    fn kind(&self) -> ProviderKind;
+    fn capabilities(&self) -> ProviderCapabilities;
+
+    fn list_services<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+    ) -> BoxFuture<'a, Result<Vec<ServiceSummary>, ProviderError>>;
+
+    fn list_deployments<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service: &'a ServiceSummary,
+        cursor: Option<&'a str>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<DeploymentPage, ProviderError>>;
+
+    fn fetch_logs<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service: &'a ServiceSummary,
+        deployment: &'a Deployment,
+        mode: LogMode,
+        query: &'a LogQuery,
+    ) -> BoxFuture<'a, Result<LogPage, ProviderError>>;
+}
+
+/// Registry resolving `ProviderKind` to its concrete adapter implementation.
+#[derive(Clone)]
+pub struct ProviderRegistry {
+    adapters: HashMap<ProviderKind, Arc<dyn ProviderAdapter>>,
+}
+
+impl ProviderRegistry {
+    pub fn live() -> Self {
+        let client = build_http_client();
+        let mut adapters: HashMap<ProviderKind, Arc<dyn ProviderAdapter>> = HashMap::new();
+        adapters.insert(
+            ProviderKind::Vercel,
+            Arc::new(vercel::VercelAdapter::new(client.clone())),
+        );
+        adapters.insert(
+            ProviderKind::Render,
+            Arc::new(render::RenderAdapter::new(client.clone())),
+        );
+        adapters.insert(
+            ProviderKind::Fly,
+            Arc::new(fly::FlyAdapter::new(client.clone())),
+        );
+        adapters.insert(
+            ProviderKind::Railway,
+            Arc::new(railway::RailwayAdapter::new(client)),
+        );
+        Self { adapters }
+    }
+
+    pub fn demo() -> Self {
+        let sim = Arc::new(demo::DemoState::new());
+        let mut adapters: HashMap<ProviderKind, Arc<dyn ProviderAdapter>> = HashMap::new();
+        for kind in ProviderKind::ALL {
+            adapters.insert(kind, Arc::new(demo::DemoAdapter::new(kind, sim.clone())));
+        }
+        Self { adapters }
+    }
+
+    pub fn from_map(adapters: HashMap<ProviderKind, Arc<dyn ProviderAdapter>>) -> Self {
+        Self { adapters }
+    }
+
+    pub fn get(&self, kind: ProviderKind) -> Option<&Arc<dyn ProviderAdapter>> {
+        self.adapters.get(&kind)
+    }
+
+    pub fn capabilities(&self, kind: ProviderKind) -> ProviderCapabilities {
+        self.adapters
+            .get(&kind)
+            .map(|a| a.capabilities())
+            .unwrap_or(ProviderCapabilities {
+                build: crate::domain::CapabilityState::Unsupported {
+                    reason: "adapter unavailable",
+                },
+                runtime: crate::domain::CapabilityState::Unsupported {
+                    reason: "adapter unavailable",
+                },
+                http: crate::domain::CapabilityState::Unsupported {
+                    reason: "adapter unavailable",
+                },
+            })
+    }
+}
+
+pub fn build_http_client() -> Client {
+    Client::builder()
+        .timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(5))
+        .user_agent("lazydeploy/0.1.0")
+        .build()
+        .unwrap_or_else(|_| Client::new())
+}
+
+pub fn require_token(account: &AccountConfig) -> Result<String, ProviderError> {
+    account.resolve_token().ok_or_else(|| {
+        let message = match &account.token_env {
+            Some(env_name) => format!(
+                "env var '{env_name}' is not set for {} account '{}'",
+                account.provider, account.name
+            ),
+            None => format!(
+                "missing token for {} account '{}'",
+                account.provider, account.name
+            ),
+        };
+        ProviderError::Unauthorized { message }
+    })
+}
+
+pub fn map_reqwest_error(err: reqwest::Error) -> ProviderError {
+    if err.is_timeout() {
+        ProviderError::Timeout {
+            message: err.to_string(),
+        }
+    } else {
+        ProviderError::Network {
+            message: err.to_string(),
+        }
+    }
+}
+
+pub fn map_http_error(status: StatusCode, headers: &HeaderMap, body: &str) -> ProviderError {
+    let snippet = body.chars().take(160).collect::<String>();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let retry_after_secs = parse_rate_limit_retry_after(headers, Utc::now());
+        return ProviderError::RateLimited {
+            retry_after_secs,
+            message: if snippet.is_empty() {
+                "HTTP 429 Too Many Requests".to_string()
+            } else {
+                snippet
+            },
+        };
+    }
+    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        return ProviderError::Unauthorized {
+            message: if snippet.is_empty() {
+                format!("HTTP {}", status.as_u16())
+            } else {
+                snippet
+            },
+        };
+    }
+    if status == StatusCode::GATEWAY_TIMEOUT || status == StatusCode::REQUEST_TIMEOUT {
+        return ProviderError::Timeout {
+            message: if snippet.is_empty() {
+                format!("HTTP {}", status.as_u16())
+            } else {
+                snippet
+            },
+        };
+    }
+    ProviderError::Http {
+        status: status.as_u16(),
+        message: if snippet.is_empty() {
+            status.to_string()
+        } else {
+            snippet
+        },
+    }
+}

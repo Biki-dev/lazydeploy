@@ -11,7 +11,7 @@ use crate::domain::{
 use crate::providers::{map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter};
 
 const FLY_GQL_URL: &str = "https://api.fly.io/graphql";
-const FLY_MACHINES_BASE: &str = "https://api.machines.dev/v1";
+const FLY_LOGS_BASE: &str = "https://api.fly.io/api/v1";
 
 pub struct FlyAdapter {
     client: Client,
@@ -66,11 +66,9 @@ impl ProviderAdapter for FlyAdapter {
                 }
             "#;
 
-            let resp = self
-                .client
-                .post(FLY_GQL_URL)
-                .bearer_auth(token)
-                .json(&json!({ "query": query }))
+            let req = apply_fly_auth(self.client.post(FLY_GQL_URL), &token)
+                .json(&json!({ "query": query }));
+            let resp = req
                 .send()
                 .await
                 .map_err(map_reqwest_error)?;
@@ -159,10 +157,7 @@ impl ProviderAdapter for FlyAdapter {
                 }
             "#;
 
-            let resp = self
-                .client
-                .post(FLY_GQL_URL)
-                .bearer_auth(token)
+            let resp = apply_fly_auth(self.client.post(FLY_GQL_URL), &token)
                 .json(&json!({
                     "query": query,
                     "variables": {
@@ -243,7 +238,7 @@ impl ProviderAdapter for FlyAdapter {
             }
             let token = require_token(account)?;
             let mut url = url::Url::parse(&format!(
-                "{FLY_MACHINES_BASE}/apps/{}/logs",
+                "{FLY_LOGS_BASE}/apps/{}/logs",
                 service.id
             ))
             .map_err(|e| ProviderError::Other { message: e.to_string() })?;
@@ -251,10 +246,7 @@ impl ProviderAdapter for FlyAdapter {
                 url.query_pairs_mut().append_pair("next_token", next);
             }
 
-            let resp = self
-                .client
-                .get(url)
-                .bearer_auth(token)
+            let resp = apply_fly_auth(self.client.get(url), &token)
                 .send()
                 .await
                 .map_err(map_reqwest_error)?;
@@ -269,26 +261,30 @@ impl ProviderAdapter for FlyAdapter {
             let mut entries: Vec<LogEntry> = parsed
                 .data
                 .into_iter()
-                .map(|item| {
-                    let level = item
-                        .attributes
-                        .as_ref()
+                .filter_map(|item| {
+                    let attrs = item.attributes.as_ref();
+                    let message = item
+                        .message
+                        .or_else(|| attrs.and_then(|a| a.message.clone()))?;
+                    let timestamp = item
+                        .timestamp
+                        .or_else(|| attrs.and_then(|a| a.timestamp))
+                        .unwrap_or_else(Utc::now);
+                    let level = attrs
                         .and_then(|a| a.level.as_deref())
                         .map(LogLevel::from_str_loose)
                         .unwrap_or(LogLevel::Info);
-                    let source = item
-                        .attributes
-                        .as_ref()
+                    let source = attrs
                         .and_then(|a| a.region.clone())
                         .unwrap_or_else(|| "machine".to_string());
-                    LogEntry {
+                    Some(LogEntry {
                         event_id: item.id,
-                        timestamp: item.timestamp.unwrap_or_else(Utc::now),
+                        timestamp,
                         level,
                         provider_label: "fly".to_string(),
                         source,
-                        message: item.message,
-                    }
+                        message,
+                    })
                 })
                 .collect();
             entries.sort_by_key(|e| e.timestamp);
@@ -300,6 +296,15 @@ impl ProviderAdapter for FlyAdapter {
                 has_older,
             })
         })
+    }
+}
+
+fn apply_fly_auth(req: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
+    let trimmed = token.trim();
+    if trimmed.starts_with("FlyV1 ") {
+        req.header("Authorization", trimmed)
+    } else {
+        req.bearer_auth(trimmed)
     }
 }
 
@@ -396,12 +401,14 @@ struct FlyLogsResponse {
 struct FlyLogItem {
     id: Option<String>,
     timestamp: Option<DateTime<Utc>>,
-    message: String,
+    message: Option<String>,
     attributes: Option<FlyLogAttrs>,
 }
 
 #[derive(Deserialize)]
 struct FlyLogAttrs {
+    timestamp: Option<DateTime<Utc>>,
+    message: Option<String>,
     level: Option<String>,
     region: Option<String>,
 }
@@ -409,4 +416,40 @@ struct FlyLogAttrs {
 #[derive(Deserialize)]
 struct FlyLogMeta {
     next_token: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_fly_json_api_logs() {
+        let json = r#"{
+            "data": [
+                {
+                    "id": "log_1",
+                    "type": "logs",
+                    "attributes": {
+                        "timestamp": "2026-12-07T16:00:00Z",
+                        "message": "listening on [::]:8080",
+                        "level": "info",
+                        "region": "iad"
+                    }
+                }
+            ],
+            "meta": {
+                "next_token": "1796659200000000000"
+            }
+        }"#;
+        let parsed: FlyLogsResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.data.len(), 1);
+        assert_eq!(
+            parsed.data[0].attributes.as_ref().unwrap().message.as_deref(),
+            Some("listening on [::]:8080")
+        );
+        assert_eq!(
+            parsed.meta.as_ref().unwrap().next_token.as_deref(),
+            Some("1796659200000000000")
+        );
+    }
 }

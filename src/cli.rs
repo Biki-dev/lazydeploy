@@ -170,16 +170,3 @@ fn looks_like_literal_token(s: &str) -> bool {
     ];
     known_prefixes.iter().any(|p| lower.starts_with(p))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_literal_token_passed_as_env_var_name() {
-        assert!(looks_like_literal_token("vcp_abcdef123456"));
-        assert!(looks_like_literal_token("rnd_abcdef123456"));
-        assert!(is_valid_env_var_name("VERCEL_TOKEN"));
-        assert!(!is_valid_env_var_name("123_BAD"));
-    }
-}

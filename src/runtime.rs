@@ -6,12 +6,12 @@ use crossterm::{
 };
 use futures_util::StreamExt;
 use ratatui::{backend::CrosstermBackend, Terminal};
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use crate::app::{AppEvent, AppState, Effect};
+use crate::app::{AppEvent, AppState, Effect, TARGET_TERM_HEIGHT, TARGET_TERM_WIDTH};
 use crate::config::AccountConfig;
 use crate::domain::ProviderKind;
 use crate::providers::ProviderRegistry;
@@ -21,6 +21,9 @@ pub async fn run_tui(mut state: AppState) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
+    // Request 112x32 terminal dimensions on emulators supporting xterm CSI 8;h;wt.
+    let _ = write!(stdout, "\x1b[8;{TARGET_TERM_HEIGHT};{TARGET_TERM_WIDTH}t");
+    let _ = stdout.flush();
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
     terminal.clear()?;

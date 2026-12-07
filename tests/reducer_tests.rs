@@ -2,7 +2,7 @@ use chrono::{Duration, TimeZone, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::{Duration as StdDuration, Instant};
 
-use lazydeploy::app::{AppEvent, AppState, Effect, Screen, Stage1Pane};
+use lazydeploy::app::{AppEvent, AppState, Effect, Screen, ServiceSort, Stage1Pane, StatusFilter};
 use lazydeploy::config::{init_config, add_account, AccountConfig, Config, LogConfig};
 use lazydeploy::domain::{
     Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode, LogPage,
@@ -671,4 +671,14 @@ fn provider_select_screen_filters_services_and_p_still_cycles() {
     state.handle_event(key(KeyCode::Esc));
     assert_eq!(state.screen, Screen::ProviderSelect);
     assert_eq!(state.provider_select_idx, 3);
+
+    // Return to Services and test status filter (s), sort (S), and clear (x)
+    state.handle_event(key(KeyCode::Enter));
+    state.handle_event(key(KeyCode::Char('s')));
+    assert_eq!(state.services.status_filter, Some(StatusFilter::Live));
+    state.handle_event(key(KeyCode::Char('S')));
+    assert_eq!(state.services.sort_by, ServiceSort::Status);
+    state.handle_event(key(KeyCode::Char('x')));
+    assert_eq!(state.services.provider_filter, None);
+    assert_eq!(state.services.status_filter, None);
 }

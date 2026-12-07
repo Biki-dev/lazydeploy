@@ -421,7 +421,10 @@ fn snapshot_stage0_services_table_and_no_color() {
     state.handle_event(key(KeyCode::Enter));
     let screen = render_to_string(&mut state, 100, 32);
     assert!(screen.contains("read-only · services"));
-    assert!(screen.contains("Render"));
+    assert!(screen.contains("one dot per service"));
+    assert!(screen.contains("render"));
     assert!(screen.contains("api"));
+    assert!(screen.contains("sort name"));
+    assert!(screen.contains("── selected"));
     assert!(screen.contains("provider issues: Fly.io (acme-edge): auth failed"));
 }

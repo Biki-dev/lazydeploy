@@ -10,7 +10,9 @@ use ratatui::{
     Frame,
 };
 
-use crate::app::{AppState, Screen, MIN_TERM_HEIGHT, MIN_TERM_WIDTH};
+use crate::app::{
+    AppState, Screen, MIN_TERM_HEIGHT, MIN_TERM_WIDTH, TARGET_TERM_HEIGHT, TARGET_TERM_WIDTH,
+};
 
 pub fn draw(frame: &mut Frame, state: &mut AppState) {
     let area = frame.area();
@@ -29,14 +31,21 @@ pub fn draw(frame: &mut Frame, state: &mut AppState) {
         return;
     }
 
+    let viewport = Rect::new(
+        area.x + area.width.saturating_sub(TARGET_TERM_WIDTH) / 2,
+        area.y + area.height.saturating_sub(TARGET_TERM_HEIGHT) / 2,
+        area.width.min(TARGET_TERM_WIDTH),
+        area.height.min(TARGET_TERM_HEIGHT),
+    );
+
     match state.screen {
-        Screen::ProviderSelect => provider_select_view::draw(frame, area, state),
-        Screen::Services => services_view::draw(frame, area, state),
-        Screen::HistoryLogs => history_logs_view::draw(frame, area, state),
+        Screen::ProviderSelect => provider_select_view::draw(frame, viewport, state),
+        Screen::Services => services_view::draw(frame, viewport, state),
+        Screen::HistoryLogs => history_logs_view::draw(frame, viewport, state),
     }
 
     if state.help_open {
-        draw_help_overlay(frame, area, state);
+        draw_help_overlay(frame, viewport, state);
     }
 }
 
@@ -68,17 +77,15 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, state: &AppState) {
         ],
         Screen::Services => vec![
             ("j / k, ↑ / ↓", "select service"),
-            ("g / G", "top / bottom"),
             ("Enter", "open deployment history and logs"),
-            ("/", "search services"),
-            ("p", "cycle provider filter"),
-            ("e", "cycle environment filter"),
+            ("/", "search name, commit, account"),
+            ("p / e / s", "cycle provider / env / status filter"),
+            ("S", "cycle sort (name / status / age / provider)"),
+            ("x", "clear all filters"),
             ("r", "refresh inventory now"),
             ("o", "open provider dashboard URL"),
             ("Esc", "back to provider selection"),
-            ("t", "cycle theme (green / amber / ice)"),
-            ("?", "toggle help"),
-            ("q", "quit"),
+            ("t / ? / q", "cycle theme / help / quit"),
         ],
         Screen::HistoryLogs => vec![
             ("Tab", "switch pane (deployments / logs)"),

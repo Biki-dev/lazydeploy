@@ -22,6 +22,8 @@ pub const LOG_BACKFILL_LIMIT: usize = 40;
 pub const HISTORY_VISIBLE_ROWS: usize = 6;
 pub const MIN_TERM_WIDTH: u16 = 80;
 pub const MIN_TERM_HEIGHT: u16 = 30;
+pub const TARGET_TERM_WIDTH: u16 = 112;
+pub const TARGET_TERM_HEIGHT: u16 = 32;
 
 pub const PROVIDER_CHOICES: [Option<ProviderKind>; 5] = [
     None,
@@ -58,12 +60,84 @@ pub struct Toast {
     pub expires_at: Instant,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusFilter {
+    Live,
+    Failed,
+    Building,
+    Stopped,
+}
+
+impl StatusFilter {
+    pub fn next(self) -> Option<Self> {
+        match self {
+            StatusFilter::Live => Some(StatusFilter::Failed),
+            StatusFilter::Failed => Some(StatusFilter::Building),
+            StatusFilter::Building => Some(StatusFilter::Stopped),
+            StatusFilter::Stopped => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            StatusFilter::Live => "Live",
+            StatusFilter::Failed => "Failed",
+            StatusFilter::Building => "Building",
+            StatusFilter::Stopped => "Stopped",
+        }
+    }
+
+    pub fn matches(self, status: &crate::domain::DeploymentStatus) -> bool {
+        use crate::domain::DeploymentStatus;
+        match self {
+            StatusFilter::Live => matches!(status, DeploymentStatus::Live),
+            StatusFilter::Failed => matches!(status, DeploymentStatus::Failed),
+            StatusFilter::Building => matches!(status, DeploymentStatus::Building),
+            StatusFilter::Stopped => matches!(
+                status,
+                DeploymentStatus::Stopped | DeploymentStatus::Canceled | DeploymentStatus::Unknown(_)
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ServiceSort {
+    #[default]
+    Name,
+    Status,
+    Age,
+    Provider,
+}
+
+impl ServiceSort {
+    pub fn next(self) -> Self {
+        match self {
+            ServiceSort::Name => ServiceSort::Status,
+            ServiceSort::Status => ServiceSort::Age,
+            ServiceSort::Age => ServiceSort::Provider,
+            ServiceSort::Provider => ServiceSort::Name,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ServiceSort::Name => "name",
+            ServiceSort::Status => "status",
+            ServiceSort::Age => "age",
+            ServiceSort::Provider => "provider",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ServicesState {
     pub services: Vec<ServiceSummary>,
     pub provider_errors: HashMap<(ProviderKind, String), ProviderError>,
     pub provider_filter: Option<ProviderKind>,
     pub env_filter: Option<String>,
+    pub status_filter: Option<StatusFilter>,
+    pub sort_by: ServiceSort,
     pub search_input: FilterInput,
     pub search_focused: bool,
     pub selected_idx: usize,
@@ -79,6 +153,8 @@ impl ServicesState {
             provider_errors: HashMap::new(),
             provider_filter: None,
             env_filter: None,
+            status_filter: None,
+            sort_by: ServiceSort::Name,
             search_input: FilterInput::default(),
             search_focused: false,
             selected_idx: 0,
@@ -101,7 +177,8 @@ impl ServicesState {
 
     pub fn filtered_services(&self) -> Vec<&ServiceSummary> {
         let needle = self.search_input.value().trim().to_ascii_lowercase();
-        self.services
+        let mut out: Vec<&ServiceSummary> = self
+            .services
             .iter()
             .filter(|s| {
                 if let Some(pf) = self.provider_filter {
@@ -111,6 +188,11 @@ impl ServicesState {
                 }
                 if let Some(ef) = &self.env_filter {
                     if &s.environment != ef {
+                        return false;
+                    }
+                }
+                if let Some(sf) = self.status_filter {
+                    if !sf.matches(&s.status) {
                         return false;
                     }
                 }
@@ -131,7 +213,28 @@ impl ServicesState {
                 }
                 true
             })
-            .collect()
+            .collect();
+
+        out.sort_by(|a, b| match self.sort_by {
+            ServiceSort::Name => a
+                .name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+                .then_with(|| a.provider.cmp(&b.provider))
+                .then_with(|| a.environment.cmp(&b.environment)),
+            ServiceSort::Status => status_rank(&a.status)
+                .cmp(&status_rank(&b.status))
+                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
+            ServiceSort::Age => b
+                .deployed_at
+                .cmp(&a.deployed_at)
+                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
+            ServiceSort::Provider => a
+                .provider
+                .cmp(&b.provider)
+                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
+        });
+        out
     }
 
     pub fn selected_service(&self) -> Option<&ServiceSummary> {
@@ -420,7 +523,7 @@ impl AppState {
             theme,
             help_open: false,
             should_quit: false,
-            terminal_size: (100, 34),
+            terminal_size: (TARGET_TERM_WIDTH, TARGET_TERM_HEIGHT),
             toast: None,
             services: ServicesState::new(now_inst),
             history_logs: None,
@@ -657,6 +760,28 @@ impl AppState {
                 self.set_toast(format!("theme: {}", next_kind.name()), ToastKind::Info);
                 Vec::new()
             }
+            KeyCode::Char('s') => {
+                self.services.status_filter = match self.services.status_filter {
+                    None => Some(StatusFilter::Live),
+                    Some(cur) => cur.next(),
+                };
+                self.services.clamp_selection();
+                Vec::new()
+            }
+            KeyCode::Char('S') => {
+                self.services.sort_by = self.services.sort_by.next();
+                self.services.clamp_selection();
+                Vec::new()
+            }
+            KeyCode::Char('x') => {
+                self.services.provider_filter = None;
+                self.services.env_filter = None;
+                self.services.status_filter = None;
+                self.services.search_input.clear();
+                self.services.clamp_selection();
+                self.set_toast("cleared all filters", ToastKind::Info);
+                Vec::new()
+            }
             KeyCode::Char('r') => {
                 if self.accounts.is_empty() {
                     self.set_toast(
@@ -788,6 +913,28 @@ impl AppState {
                     };
                 }
                 self.services.clamp_selection();
+                Vec::new()
+            }
+            KeyCode::Char('s') => {
+                self.services.status_filter = match self.services.status_filter {
+                    None => Some(StatusFilter::Live),
+                    Some(cur) => cur.next(),
+                };
+                self.services.clamp_selection();
+                Vec::new()
+            }
+            KeyCode::Char('S') => {
+                self.services.sort_by = self.services.sort_by.next();
+                self.services.clamp_selection();
+                Vec::new()
+            }
+            KeyCode::Char('x') => {
+                self.services.provider_filter = None;
+                self.services.env_filter = None;
+                self.services.status_filter = None;
+                self.services.search_input.clear();
+                self.services.clamp_selection();
+                self.set_toast("cleared all filters", ToastKind::Info);
                 Vec::new()
             }
             KeyCode::Char('r') => {
@@ -1614,6 +1761,18 @@ impl AppState {
             }
         }
         Vec::new()
+    }
+}
+
+fn status_rank(status: &crate::domain::DeploymentStatus) -> u8 {
+    use crate::domain::DeploymentStatus;
+    match status {
+        DeploymentStatus::Failed => 0,
+        DeploymentStatus::Building => 1,
+        DeploymentStatus::Live => 2,
+        DeploymentStatus::Stopped => 3,
+        DeploymentStatus::Canceled => 4,
+        DeploymentStatus::Unknown(_) => 5,
     }
 }
 

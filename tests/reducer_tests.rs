@@ -542,6 +542,11 @@ fn building_to_live_transition_updates_history_and_starts_runtime() {
         true,
     )];
     let mut state = setup_history_state(200, deps);
+    // Building deployment auto-selects Build mode to stream live build logs;
+    // switching to Runtime (`2`) shows the waiting state until deployment goes live.
+    assert_eq!(state.history_logs.as_ref().unwrap().mode, LogMode::Build);
+    assert!(state.history_logs.as_ref().unwrap().follow);
+    state.handle_event(key(KeyCode::Char('2')));
     assert!(state
         .history_logs
         .as_ref()

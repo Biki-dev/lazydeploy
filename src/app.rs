@@ -287,6 +287,7 @@ pub struct HistoryLogsState {
     pub backfill_cursor: Option<String>,
     pub has_older_logs: bool,
     pub backfill_in_flight: bool,
+    pub live_poll_in_flight: bool,
     pub active_log_req_id: RequestId,
     pub active_backfill_req_id: Option<RequestId>,
     pub last_fetch_latency_ms: Option<u64>,
@@ -336,12 +337,24 @@ impl HistoryLogsState {
             backfill_cursor: None,
             has_older_logs: true,
             backfill_in_flight: false,
+            live_poll_in_flight: false,
             active_log_req_id: RequestId(0),
             active_backfill_req_id: None,
             last_fetch_latency_ms: None,
             poll_interval_secs,
             last_status_check: now_inst,
         }
+    }
+
+    pub fn default_mode_for_active_deployment(&self) -> LogMode {
+        if let Some(dep) = self.active_deployment() {
+            if (dep.status.is_building() || dep.status.never_went_live())
+                && self.capabilities.build.is_supported()
+            {
+                return LogMode::Build;
+            }
+        }
+        self.capabilities.default_mode()
     }
 
     pub fn active_deployment(&self) -> Option<&Deployment> {
@@ -666,10 +679,11 @@ impl AppState {
                                 hl.poll_state = PollState::Historical;
                             }
                         } else if hl.poll_state.is_in_backoff() {
-                            if hl.poll_state.retry_due(self.now_inst) {
+                            if !hl.live_poll_in_flight && hl.poll_state.retry_due(self.now_inst) {
                                 should_poll_logs = true;
                             }
                         } else if hl.follow
+                            && !hl.live_poll_in_flight
                             && (is_live || hl.mode == LogMode::Build)
                             && self.now_inst.duration_since(hl.last_poll_trigger)
                                 >= Duration::from_secs(hl.poll_interval_secs)
@@ -1298,6 +1312,7 @@ impl AppState {
             hl.backfill_cursor = None;
             hl.has_older_logs = true;
             hl.backfill_in_flight = false;
+            hl.live_poll_in_flight = false;
             hl.active_backfill_req_id = None;
             hl.was_in_backoff = false;
             hl.poll_state = if hl.is_active_deployment_live_or_building() {
@@ -1320,6 +1335,7 @@ impl AppState {
             return Vec::new();
         }
         hl.active_deployment_idx = idx;
+        hl.mode = hl.default_mode_for_active_deployment();
         hl.buffer.clear();
         hl.filtered_indices.clear();
         hl.scroll_offset = 0;
@@ -1327,6 +1343,7 @@ impl AppState {
         hl.backfill_cursor = None;
         hl.has_older_logs = true;
         hl.backfill_in_flight = false;
+        hl.live_poll_in_flight = false;
         hl.active_backfill_req_id = None;
         hl.was_in_backoff = false;
         hl.poll_state = if hl.is_active_deployment_live_or_building() {
@@ -1400,6 +1417,7 @@ impl AppState {
         }
         let since = hl.buffer.newest_entry().map(|e| e.timestamp);
         hl.active_log_req_id = req_id;
+        hl.live_poll_in_flight = true;
         hl.last_poll_trigger = self.now_inst;
         Some(Effect::FetchLogs {
             request_id: req_id,
@@ -1589,6 +1607,7 @@ impl AppState {
                     hl.has_more_deploys = page.has_more;
                     hl.active_deployment_idx = 0;
                     hl.history_cursor = 0;
+                    hl.mode = hl.default_mode_for_active_deployment();
                     hl.follow = hl.can_follow_current_mode();
                     if !hl.is_active_deployment_live_or_building() {
                         hl.poll_state = PollState::Historical;
@@ -1609,6 +1628,13 @@ impl AppState {
                     }
                     if became_live {
                         if let Some(hl) = &mut self.history_logs {
+                            let next_mode = hl.capabilities.default_mode();
+                            if hl.mode != next_mode {
+                                hl.mode = next_mode;
+                                hl.buffer.clear();
+                                hl.filtered_indices.clear();
+                                hl.scroll_offset = 0;
+                            }
                             hl.follow = hl.can_follow_current_mode();
                             hl.poll_state = PollState::Ok {
                                 poll_interval_secs: hl.poll_interval_secs,
@@ -1650,6 +1676,7 @@ impl AppState {
                 return Vec::new();
             }
             hl.backfill_in_flight = false;
+            hl.live_poll_in_flight = false;
             hl.active_backfill_req_id = None;
             match result {
                 Ok(page) => {
@@ -1693,6 +1720,7 @@ impl AppState {
         if hl.active_log_req_id != request_id {
             return Vec::new();
         }
+        hl.live_poll_in_flight = false;
 
         match result {
             Ok(page) => {

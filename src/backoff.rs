@@ -89,9 +89,13 @@ impl PollState {
                 ..
             } => {
                 let rem = self.remaining_secs(now_inst);
-                format!(
-                    "⏸ rate limited · backoff {backoff_secs}s · retry in {rem}s · attempt {attempt}"
-                )
+                if rem == 0 {
+                    format!("⏸ rate limited · backoff {backoff_secs}s · retrying… · attempt {attempt}")
+                } else {
+                    format!(
+                        "⏸ rate limited · backoff {backoff_secs}s · retry in {rem}s · attempt {attempt}"
+                    )
+                }
             }
             PollState::ProviderError {
                 is_timeout, ..
@@ -102,7 +106,11 @@ impl PollState {
                 } else {
                     "provider error"
                 };
-                format!("✖ {label} · showing buffered lines · retry in {rem}s")
+                if rem == 0 {
+                    format!("✖ {label} · showing buffered lines · retrying…")
+                } else {
+                    format!("✖ {label} · showing buffered lines · retry in {rem}s")
+                }
             }
             PollState::Historical => "○ historical · polling stopped".to_string(),
         }

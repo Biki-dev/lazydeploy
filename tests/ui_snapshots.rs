@@ -88,7 +88,7 @@ fn build_render_stage1_state(
         base,
     );
 
-    if mode != LogMode::Runtime {
+    if state.history_logs.as_ref().unwrap().mode != mode {
         let d = match mode {
             LogMode::Build => '1',
             LogMode::Runtime => '2',

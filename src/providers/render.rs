@@ -48,7 +48,7 @@ impl ProviderAdapter for RenderAdapter {
             let resp = self
                 .client
                 .get(url)
-                .bearer_auth(token)
+                .bearer_auth(&token)
                 .send()
                 .await
                 .map_err(map_reqwest_error)?;
@@ -64,38 +64,82 @@ impl ProviderAdapter for RenderAdapter {
                     message: format!("invalid render services response: {e}"),
                 })?;
 
-            let now = Utc::now();
-            let services = items
-                .into_iter()
-                .map(|w| {
-                    let s = w.service;
-                    let status = if s.suspended.as_deref() == Some("suspended") {
-                        DeploymentStatus::Stopped
+            // Concurrently fetch the latest deploy (limit=1) per active service so
+            // Building / Failed / Live status and commit SHA stay accurate in Services view.
+            let mut handles = Vec::with_capacity(items.len());
+            for w in items {
+                let s = w.service;
+                let client = self.client.clone();
+                let tok = token.clone();
+                handles.push(tokio::spawn(async move {
+                    let latest = if s.suspended.as_deref() == Some("suspended") {
+                        None
                     } else {
-                        DeploymentStatus::Live
+                        fetch_latest_render_deploy(&client, &tok, &s.id).await
                     };
-                    ServiceSummary {
-                        id: s.id.clone(),
-                        provider: ProviderKind::Render,
-                        account: account.name.clone(),
-                        project: s.owner_id.unwrap_or_else(|| "render".to_string()),
-                        environment: s.environment_id.unwrap_or_else(|| "prod".to_string()),
-                        name: s.name,
-                        status,
-                        raw_status: s.suspended,
-                        commit_or_image: s
-                            .branch
-                            .unwrap_or_else(|| "-".to_string()),
-                        deployment_id: None,
-                        deployed_at: s.updated_at,
-                        last_refresh: now,
-                        dashboard_url: s
-                            .dashboard_url
-                            .unwrap_or_else(|| format!("https://dashboard.render.com/web/{}", s.id)),
-                        stale: false,
-                    }
-                })
-                .collect();
+                    (s, latest)
+                }));
+            }
+
+            let now = Utc::now();
+            let mut services = Vec::with_capacity(handles.len());
+            for h in handles {
+                let Ok((s, latest)) = h.await else {
+                    continue;
+                };
+                let (status, raw_status, commit, dep_id, deployed_at) =
+                    if s.suspended.as_deref() == Some("suspended") {
+                        (
+                            DeploymentStatus::Stopped,
+                            s.suspended.clone(),
+                            s.branch.clone().unwrap_or_else(|| "-".to_string()),
+                            None,
+                            s.updated_at,
+                        )
+                    } else if let Some(d) = latest {
+                        let st = normalize_render_status(d.status.as_deref());
+                        let commit = d
+                            .commit
+                            .and_then(|c| c.id)
+                            .map(|sha| sha.chars().take(7).collect())
+                            .or_else(|| s.branch.clone())
+                            .unwrap_or_else(|| "-".to_string());
+                        (
+                            st,
+                            d.status,
+                            commit,
+                            Some(d.id),
+                            d.created_at.or(s.updated_at),
+                        )
+                    } else {
+                        (
+                            DeploymentStatus::Live,
+                            s.suspended.clone(),
+                            s.branch.clone().unwrap_or_else(|| "-".to_string()),
+                            None,
+                            s.updated_at,
+                        )
+                    };
+
+                services.push(ServiceSummary {
+                    id: s.id.clone(),
+                    provider: ProviderKind::Render,
+                    account: account.name.clone(),
+                    project: s.owner_id.unwrap_or_else(|| "render".to_string()),
+                    environment: s.environment_id.unwrap_or_else(|| "prod".to_string()),
+                    name: s.name,
+                    status,
+                    raw_status,
+                    commit_or_image: commit,
+                    deployment_id: dep_id,
+                    deployed_at,
+                    last_refresh: now,
+                    dashboard_url: s
+                        .dashboard_url
+                        .unwrap_or_else(|| format!("https://dashboard.render.com/web/{}", s.id)),
+                    stale: false,
+                });
+            }
             Ok(services)
         })
     }
@@ -201,6 +245,14 @@ impl ProviderAdapter for RenderAdapter {
     ) -> BoxFuture<'a, Result<LogPage, ProviderError>> {
         Box::pin(async move {
             let token = require_token(account)?;
+            let owner_id = if service.project.starts_with("tea-")
+                || service.project.starts_with("usr-")
+            {
+                Some(service.project.clone())
+            } else {
+                self.fetch_default_owner_id(&token).await
+            };
+
             let mut url = Url::parse(&format!("{RENDER_API_BASE}/logs"))
                 .map_err(|e| ProviderError::Other { message: e.to_string() })?;
             let log_type = match mode {
@@ -210,17 +262,18 @@ impl ProviderAdapter for RenderAdapter {
             };
             {
                 let mut pairs = url.query_pairs_mut();
+                if let Some(oid) = &owner_id {
+                    pairs.append_pair("ownerId", oid);
+                }
                 pairs.append_pair("resource", &service.id);
                 pairs.append_pair("type", log_type);
-                pairs.append_pair("limit", &query.limit.to_string());
-                pairs.append_pair(
-                    "direction",
-                    if query.is_backfill {
-                        "backward"
-                    } else {
-                        "forward"
-                    },
-                );
+                pairs.append_pair("limit", &query.limit.min(100).to_string());
+                let direction = if query.is_backfill || query.since.is_none() {
+                    "backward"
+                } else {
+                    "forward"
+                };
+                pairs.append_pair("direction", direction);
                 if let Some(since) = query.since {
                     pairs.append_pair("startTime", &since.to_rfc3339());
                 }
@@ -257,12 +310,14 @@ impl ProviderAdapter for RenderAdapter {
                         .iter()
                         .find(|lbl| lbl.name == "level")
                         .map(|lbl| lbl.value.as_str())
+                        .or_else(|| l.attributes.as_ref().and_then(|a| a.level.as_deref()))
                         .unwrap_or("info");
                     let source = l
                         .labels
                         .iter()
                         .find(|lbl| lbl.name == "type")
                         .map(|lbl| lbl.value.clone())
+                        .or(l.log_type)
                         .unwrap_or_else(|| log_type.to_string());
                     LogEntry {
                         event_id: Some(l.id),
@@ -284,6 +339,35 @@ impl ProviderAdapter for RenderAdapter {
             })
         })
     }
+}
+
+impl RenderAdapter {
+    async fn fetch_default_owner_id(&self, token: &str) -> Option<String> {
+        let url = Url::parse(&format!("{RENDER_API_BASE}/owners?limit=1")).ok()?;
+        let resp = self.client.get(url).bearer_auth(token).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let items: Vec<RenderOwnerWrapper> = resp.json().await.ok()?;
+        items.into_iter().next().map(|w| w.owner.id)
+    }
+}
+
+async fn fetch_latest_render_deploy(
+    client: &Client,
+    token: &str,
+    service_id: &str,
+) -> Option<RenderDeploy> {
+    let url = Url::parse(&format!(
+        "{RENDER_API_BASE}/services/{service_id}/deploys?limit=1"
+    ))
+    .ok()?;
+    let resp = client.get(url).bearer_auth(token).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let wrappers: Vec<RenderDeployWrapper> = resp.json().await.ok()?;
+    wrappers.into_iter().next().map(|w| w.deploy)
 }
 
 fn normalize_render_status(raw: Option<&str>) -> DeploymentStatus {
@@ -352,13 +436,68 @@ struct RenderLogsResponse {
 struct RenderLogItem {
     id: String,
     timestamp: Option<DateTime<Utc>>,
+    #[serde(alias = "text", default)]
     message: String,
+    #[serde(rename = "type")]
+    log_type: Option<String>,
     #[serde(default)]
     labels: Vec<RenderLogLabel>,
+    attributes: Option<RenderLogAttributes>,
 }
 
 #[derive(Deserialize)]
 struct RenderLogLabel {
     name: String,
     value: String,
+}
+
+#[derive(Deserialize)]
+struct RenderLogAttributes {
+    level: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RenderOwnerWrapper {
+    owner: RenderOwner,
+}
+
+#[derive(Deserialize)]
+struct RenderOwner {
+    id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_render_logs_message_and_text_formats() {
+        let json = r#"{
+            "hasMore": true,
+            "nextStartTime": "2026-12-07T15:00:00Z",
+            "logs": [
+                {
+                    "id": "log_1",
+                    "timestamp": "2026-12-07T15:01:00Z",
+                    "message": "listening on 8080",
+                    "labels": [{"name": "level", "value": "info"}, {"name": "type", "value": "app"}]
+                },
+                {
+                    "id": "log_2",
+                    "timestamp": "2026-12-07T15:02:00Z",
+                    "text": "upstream timeout",
+                    "type": "app",
+                    "attributes": {"level": "warn"}
+                }
+            ]
+        }"#;
+        let parsed: RenderLogsResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.logs.len(), 2);
+        assert_eq!(parsed.logs[0].message, "listening on 8080");
+        assert_eq!(parsed.logs[1].message, "upstream timeout");
+        assert_eq!(
+            parsed.logs[1].attributes.as_ref().unwrap().level.as_deref(),
+            Some("warn")
+        );
+    }
 }

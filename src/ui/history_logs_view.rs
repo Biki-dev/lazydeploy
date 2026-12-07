@@ -15,9 +15,10 @@ use crate::ui::widgets::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
-    let logs_min = if area.height >= 32 { 18 } else { 16 };
+    let logs_min = if area.height >= 32 { 17 } else { 15 };
     let chunks = Layout::vertical([
         Constraint::Length(1),        // header
+        Constraint::Length(1),        // spacer below header
         Constraint::Length(1),        // context breadcrumb
         Constraint::Length(9),        // deployment history
         Constraint::Min(logs_min),    // logs pane
@@ -38,12 +39,12 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
     let now_inst = state.now_inst;
 
     if let Some(hl) = state.history_logs.as_mut() {
-        render_context_line(frame, chunks[1], hl, &theme);
-        render_history_pane(frame, chunks[2], hl, &theme, now_utc);
-        render_logs_pane(frame, chunks[3], hl, &theme, now_utc, now_inst);
+        render_context_line(frame, chunks[2], hl, &theme);
+        render_history_pane(frame, chunks[3], hl, &theme, now_utc);
+        render_logs_pane(frame, chunks[4], hl, &theme, now_utc, now_inst);
     }
 
-    render_toast(frame, chunks[4], state);
+    render_toast(frame, chunks[5], state);
 
     let footer_lines = vec![
         footer_line(
@@ -75,7 +76,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
     ];
     frame.render_widget(
         Paragraph::new(footer_lines).alignment(Alignment::Center),
-        chunks[5],
+        chunks[6],
     );
 }
 
@@ -177,20 +178,17 @@ fn render_history_pane(
             continue;
         };
         let is_selected = idx == hl.history_cursor;
-        let row_style = if is_selected {
-            theme.selected_row_style()
-        } else {
-            theme.fg_style()
-        };
+        let row_style = theme.fg_style();
         let st_style = if is_selected && theme.no_color {
             theme.selected_row_style()
         } else {
             theme.status_style(&dep.status)
         };
-        let dim_style = if is_selected && theme.no_color {
+        let dim_style = theme.dim_style();
+        let id_style = if is_selected {
             theme.selected_row_style()
         } else {
-            theme.dim_style()
+            theme.fg_style()
         };
         let current_style = if is_selected && theme.no_color {
             theme.selected_row_style()
@@ -206,24 +204,29 @@ fn render_history_pane(
         let mut spans = vec![
             Span::styled(" ", row_style),
             Span::styled(format!("{} ", pad_to_width(&status_cell, 11)), st_style),
-            Span::styled(format!("{} ", pad_to_width(&dep.trigger, 8)), row_style),
+            Span::styled(format!("  {} ", pad_to_width(&dep.trigger, 8)), row_style),
             Span::styled(
                 format!("{} ", pad_to_width(&dep.commit_or_image, 13)),
                 row_style,
             ),
             Span::styled(format!("{} ", pad_to_width(&dur, 8)), dim_style),
             Span::styled(format!("{} ", pad_to_width(&age, 4)), dim_style),
-            Span::styled(dep.id.clone(), row_style),
+            Span::styled(dep.id.clone(), id_style),
         ];
         if !current_tag.is_empty() {
-            spans.push(Span::styled(current_tag, current_style));
+            let tag_style = if is_selected {
+                theme.selected_row_style()
+            } else {
+                current_style
+            };
+            spans.push(Span::styled(current_tag, tag_style));
         }
 
-        // Pad to full row width so selected background spans the row cleanly.
+        // Keep trailing padding on normal fg_style so the highlight doesn't bleed to the right edge
         let used: usize = spans.iter().map(|s| display_width(&s.content)).sum();
         let rem = (rows[2].width as usize).saturating_sub(used);
         if rem > 0 {
-            spans.push(Span::styled(" ".repeat(rem), row_style));
+            spans.push(Span::styled(" ".repeat(rem), theme.fg_style()));
         }
         dep_lines.push(Line::from(spans));
     }

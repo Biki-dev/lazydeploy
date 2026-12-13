@@ -9,7 +9,7 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
-use crate::providers::{map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter};
+use crate::providers::{map_http_error, map_reqwest_error, parse_json, require_token, BoxFuture, ProviderAdapter};
 
 const VERCEL_API_BASE: &str = "https://api.vercel.com";
 
@@ -340,7 +340,7 @@ impl ProviderAdapter for VercelAdapter {
             }
 
             let events: Vec<VercelEvent> =
-                serde_json::from_str(&text).unwrap_or_default();
+                parse_json(ProviderKind::Vercel, "fetch logs", &text)?;
 
             let mut entries: Vec<LogEntry> = events
                 .into_iter()

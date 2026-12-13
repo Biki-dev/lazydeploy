@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::config::{add_account, init_config, AccountConfig};
 use crate::domain::ProviderKind;
+use crate::doctor;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -37,6 +38,12 @@ pub enum Commands {
     Provider {
         #[command(subcommand)]
         action: ProviderCommands,
+    },
+    /// Check configured provider access without launching the TUI
+    Doctor {
+        /// Print machine-readable JSON output
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -141,6 +148,10 @@ pub fn handle_cli_command(cli: &Cli) -> Result<bool> {
                 args.account,
                 path.display()
             );
+            Ok(true)
+        }
+        Some(Commands::Doctor { json }) => {
+            doctor::run(cfg_path, *json)?;
             Ok(true)
         }
         None => Ok(false),

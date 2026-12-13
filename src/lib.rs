@@ -2,6 +2,7 @@ pub mod app;
 pub mod backoff;
 pub mod cli;
 pub mod config;
+pub mod doctor;
 pub mod domain;
 pub mod filter;
 pub mod log_buffer;

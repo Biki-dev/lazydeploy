@@ -6,6 +6,8 @@ pub mod vercel;
 
 use chrono::Utc;
 use reqwest::{header::HeaderMap, Client, StatusCode};
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -19,6 +21,57 @@ use crate::domain::{
     ProviderKind, ServiceSummary,
 };
 use crate::redact::redact_text;
+
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct GraphQlResponse<T> {
+    pub data: Option<T>,
+    #[serde(default)]
+    pub errors: Vec<GraphQlError>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct GraphQlError {
+    pub message: String,
+}
+
+pub(crate) fn parse_json<T: DeserializeOwned>(
+    provider: ProviderKind,
+    operation: &str,
+    body: &str,
+) -> Result<T, ProviderError> {
+    serde_json::from_str(body).map_err(|error| ProviderError::Other {
+        message: format!(
+            "{} {} response was invalid JSON: {}",
+            provider.slug(),
+            operation,
+            error
+        ),
+    })
+}
+
+pub(crate) fn parse_graphql<T: DeserializeOwned>(
+    provider: ProviderKind,
+    operation: &str,
+    body: &str,
+) -> Result<T, ProviderError> {
+    let response: GraphQlResponse<T> = parse_json(provider, operation, body)?;
+    if !response.errors.is_empty() {
+        let details = response
+            .errors
+            .iter()
+            .map(|error| error.message.as_str())
+            .take(3)
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(ProviderError::Other {
+            message: format!("{} {} failed: {}", provider.slug(), operation, details),
+        });
+    }
+    response.data.ok_or_else(|| ProviderError::Other {
+        message: format!("{} {} response omitted data", provider.slug(), operation),
+    })
+}
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -202,8 +255,15 @@ fn safe_body_snippet(body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::map_http_error;
+    use super::{map_http_error, parse_graphql, parse_json};
+    use crate::domain::ProviderKind;
     use reqwest::{header::HeaderMap, StatusCode};
+    use serde::Deserialize;
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct Payload {
+        value: String,
+    }
 
     #[test]
     fn http_error_body_is_redacted_and_bounded() {
@@ -214,5 +274,29 @@ mod tests {
         assert!(!text.contains("secret-value"));
         assert!(text.contains("[REDACTED]"));
         assert!(text.len() < 220);
+    }
+
+    #[test]
+    fn malformed_json_is_reported_as_provider_error() {
+        let error = parse_json::<Payload>(ProviderKind::Vercel, "fetch logs", "not-json")
+            .expect_err("malformed JSON must not become an empty success");
+
+        assert!(error
+            .to_string()
+            .contains("vercel fetch logs response was invalid JSON"));
+    }
+
+    #[test]
+    fn graphql_errors_are_reported_even_with_http_200_payload_shape() {
+        let body = r#"{
+            "data": null,
+            "errors": [{"message": "field is not available"}]
+        }"#;
+
+        let error = parse_graphql::<Payload>(ProviderKind::Railway, "fetch logs", body)
+            .expect_err("GraphQL errors must not become an empty success");
+
+        assert!(error.to_string().contains("railway fetch logs failed"));
+        assert!(error.to_string().contains("field is not available"));
     }
 }

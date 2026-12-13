@@ -8,7 +8,10 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
-use crate::providers::{map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter};
+use crate::providers::{
+    map_http_error, map_reqwest_error, parse_graphql, parse_json, require_token, BoxFuture,
+    ProviderAdapter,
+};
 
 const RAILWAY_GQL_URL: &str = "https://backboard.railway.app/graphql/v2";
 
@@ -90,16 +93,13 @@ impl ProviderAdapter for RailwayAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let parsed: RailwayProjectsGql =
-                serde_json::from_str(&text).map_err(|e| ProviderError::Other {
-                    message: format!("invalid railway projects response: {e}"),
-                })?;
+            let parsed: RailwayProjectsData =
+                parse_graphql(ProviderKind::Railway, "list projects", &text)?;
 
             let now = Utc::now();
             let mut out = Vec::new();
             let edges = parsed
-                .data
-                .and_then(|d| d.projects)
+                .projects
                 .map(|p| p.edges)
                 .unwrap_or_default();
 
@@ -204,12 +204,10 @@ impl ProviderAdapter for RailwayAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let parsed: RailwayDeploymentsGql =
-                serde_json::from_str(&text).map_err(|e| ProviderError::Other {
-                    message: format!("invalid railway deployments response: {e}"),
-                })?;
+            let parsed: RailwayDeploymentsData =
+                parse_graphql(ProviderKind::Railway, "list deployments", &text)?;
 
-            let conn = parsed.data.and_then(|d| d.deployments);
+            let conn = parsed.deployments;
             let (edges, has_more, next_cursor) = match conn {
                 Some(c) => (
                     c.edges,
@@ -310,7 +308,7 @@ impl ProviderAdapter for RailwayAdapter {
             }
 
             let val: serde_json::Value =
-                serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
+                parse_json(ProviderKind::Railway, "fetch logs", &text)?;
             let arr = val
                 .get("data")
                 .and_then(|d| d.get(field))
@@ -393,11 +391,6 @@ fn normalize_railway_status(raw: Option<&str>) -> DeploymentStatus {
 }
 
 #[derive(Deserialize)]
-struct RailwayProjectsGql {
-    data: Option<RailwayProjectsData>,
-}
-
-#[derive(Deserialize)]
 struct RailwayProjectsData {
     projects: Option<RailwayEdges<RailwayProjectNode>>,
 }
@@ -449,11 +442,6 @@ struct RailwayLatestDeployment {
     id: String,
     status: Option<String>,
     created_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Deserialize)]
-struct RailwayDeploymentsGql {
-    data: Option<RailwayDeploymentsData>,
 }
 
 #[derive(Deserialize)]

@@ -1,5 +1,6 @@
 use anyhow::Result;
 use crossterm::{
+    cursor::Show,
     event::{Event, EventStream},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
@@ -17,10 +18,37 @@ use crate::domain::ProviderKind;
 use crate::providers::ProviderRegistry;
 use crate::ui;
 
+struct TerminalGuard {
+    alternate_screen: bool,
+}
+
+impl TerminalGuard {
+    fn enter() -> Result<Self> {
+        enable_raw_mode()?;
+        let mut guard = Self {
+            alternate_screen: false,
+        };
+        let mut stdout = io::stdout();
+        execute!(stdout, EnterAlternateScreen)?;
+        guard.alternate_screen = true;
+        Ok(guard)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, Show);
+        if self.alternate_screen {
+            let _ = execute!(stdout, LeaveAlternateScreen);
+        }
+        let _ = disable_raw_mode();
+    }
+}
+
 pub async fn run_tui(mut state: AppState) -> Result<()> {
-    enable_raw_mode()?;
+    let _terminal_guard = TerminalGuard::enter()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
     // Request 112x32 terminal dimensions on emulators supporting xterm CSI 8;h;wt.
     let _ = write!(stdout, "\x1b[8;{TARGET_TERM_HEIGHT};{TARGET_TERM_WIDTH}t");
     let _ = stdout.flush();
@@ -32,13 +60,7 @@ pub async fn run_tui(mut state: AppState) -> Result<()> {
         state.terminal_size = (size.width, size.height);
     }
 
-    let res = run_event_loop(&mut terminal, &mut state).await;
-
-    let _ = disable_raw_mode();
-    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
-    let _ = terminal.show_cursor();
-
-    res
+    run_event_loop(&mut terminal, &mut state).await
 }
 
 async fn run_event_loop(
@@ -152,20 +174,31 @@ fn spawn_effects(
                     let mut handles = Vec::with_capacity(accounts.len());
                     for account in accounts {
                         let reg = registry.clone();
-                        handles.push(tokio::spawn(async move {
-                            let res = match reg.get(account.provider) {
+                        let provider = account.provider;
+                        let account_name = account.name.clone();
+                        let handle_account_name = account_name.clone();
+                        let handle = tokio::spawn(async move {
+                            let res = match reg.get(provider) {
                                 Some(adapter) => adapter.list_services(&account).await,
                                 None => Err(crate::domain::ProviderError::Other {
                                     message: "unsupported provider".to_string(),
                                 }),
                             };
-                            (account.provider, account.name, res)
-                        }));
+                            (provider, account_name, res)
+                        });
+                        handles.push((provider, handle_account_name, handle));
                     }
                     let mut results = Vec::with_capacity(handles.len());
-                    for h in handles {
-                        if let Ok(item) = h.await {
-                            results.push(item);
+                    for (provider, account_name, h) in handles {
+                        match h.await {
+                            Ok(item) => results.push(item),
+                            Err(join_error) => results.push((
+                                provider,
+                                account_name,
+                                Err(crate::domain::ProviderError::Other {
+                                    message: format!("service task failed: {join_error}"),
+                                }),
+                            )),
                         }
                     }
                     let latency_ms = started.elapsed().as_millis() as u64;

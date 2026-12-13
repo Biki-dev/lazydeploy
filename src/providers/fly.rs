@@ -8,7 +8,10 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
-use crate::providers::{map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter};
+use crate::providers::{
+    map_http_error, map_reqwest_error, parse_graphql, parse_json, require_token, BoxFuture,
+    ProviderAdapter,
+};
 
 const FLY_GQL_URL: &str = "https://api.fly.io/graphql";
 const FLY_LOGS_BASE: &str = "https://api.fly.io/api/v1";
@@ -79,15 +82,11 @@ impl ProviderAdapter for FlyAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let parsed: FlyAppsGqlResponse =
-                serde_json::from_str(&text).map_err(|e| ProviderError::Other {
-                    message: format!("invalid fly apps response: {e}"),
-                })?;
+            let parsed: FlyAppsData = parse_graphql(ProviderKind::Fly, "list apps", &text)?;
 
             let now = Utc::now();
             let nodes = parsed
-                .data
-                .and_then(|d| d.apps)
+                .apps
                 .map(|a| a.nodes)
                 .unwrap_or_default();
 
@@ -176,12 +175,10 @@ impl ProviderAdapter for FlyAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let parsed: FlyReleasesGqlResponse =
-                serde_json::from_str(&text).map_err(|e| ProviderError::Other {
-                    message: format!("invalid fly releases response: {e}"),
-                })?;
+            let parsed: FlyReleasesData =
+                parse_graphql(ProviderKind::Fly, "list releases", &text)?;
 
-            let releases = parsed.data.and_then(|d| d.app).and_then(|a| a.releases);
+            let releases = parsed.app.and_then(|a| a.releases);
             let (nodes, has_more, next_cursor) = match releases {
                 Some(r) => (
                     r.nodes,
@@ -257,7 +254,7 @@ impl ProviderAdapter for FlyAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let parsed: FlyLogsResponse = serde_json::from_str(&text).unwrap_or_default();
+            let parsed: FlyLogsResponse = parse_json(ProviderKind::Fly, "fetch logs", &text)?;
             let mut entries: Vec<LogEntry> = parsed
                 .data
                 .into_iter()
@@ -320,11 +317,6 @@ fn normalize_fly_status(raw: Option<&str>) -> DeploymentStatus {
 }
 
 #[derive(Deserialize)]
-struct FlyAppsGqlResponse {
-    data: Option<FlyAppsData>,
-}
-
-#[derive(Deserialize)]
 struct FlyAppsData {
     apps: Option<FlyAppsNodes>,
 }
@@ -358,11 +350,6 @@ struct FlyRelease {
     reason: Option<String>,
     created_at: Option<DateTime<Utc>>,
     image_ref: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct FlyReleasesGqlResponse {
-    data: Option<FlyReleasesData>,
 }
 
 #[derive(Deserialize)]

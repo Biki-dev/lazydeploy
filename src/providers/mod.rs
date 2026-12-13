@@ -20,6 +20,7 @@ use crate::domain::{
     Deployment, DeploymentPage, LogMode, LogPage, LogQuery, ProviderCapabilities, ProviderError,
     ProviderKind, ServiceSummary,
 };
+use crate::redact::redact_text;
 
 
 #[derive(Debug, Deserialize)]
@@ -204,7 +205,7 @@ pub fn map_reqwest_error(err: reqwest::Error) -> ProviderError {
 }
 
 pub fn map_http_error(status: StatusCode, headers: &HeaderMap, body: &str) -> ProviderError {
-    let snippet = body.chars().take(160).collect::<String>();
+    let snippet = safe_body_snippet(body);
     if status == StatusCode::TOO_MANY_REQUESTS {
         let retry_after_secs = parse_rate_limit_retry_after(headers, Utc::now());
         return ProviderError::RateLimited {
@@ -244,15 +245,35 @@ pub fn map_http_error(status: StatusCode, headers: &HeaderMap, body: &str) -> Pr
     }
 }
 
+fn safe_body_snippet(body: &str) -> String {
+    let compact = body
+        .chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+        .collect::<String>();
+    redact_text(&compact).chars().take(160).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{parse_graphql, parse_json};
+    use super::{map_http_error, parse_graphql, parse_json};
     use crate::domain::ProviderKind;
+    use reqwest::{header::HeaderMap, StatusCode};
     use serde::Deserialize;
 
     #[derive(Debug, Deserialize, PartialEq)]
     struct Payload {
         value: String,
+    }
+
+    #[test]
+    fn http_error_body_is_redacted_and_bounded() {
+        let body = format!("token=secret-value {}", "x".repeat(300));
+        let error = map_http_error(StatusCode::BAD_REQUEST, &HeaderMap::new(), &body);
+        let text = error.to_string();
+
+        assert!(!text.contains("secret-value"));
+        assert!(text.contains("[REDACTED]"));
+        assert!(text.len() < 220);
     }
 
     #[test]

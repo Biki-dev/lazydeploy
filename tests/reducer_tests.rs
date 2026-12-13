@@ -460,7 +460,10 @@ fn one_provider_failing_leaves_others_usable_and_marks_stale() {
         ProviderRegistry::demo(),
         true,
     );
-    let req = state.next_request_id();
+    let req = match state.start_initial_load().as_slice() {
+        [Effect::FetchAllServices { request_id }] => *request_id,
+        effects => panic!("unexpected initial effects: {effects:?}"),
+    };
     state.handle_event(AppEvent::ServicesLoaded {
         request_id: req,
         results: vec![
@@ -490,7 +493,10 @@ fn one_provider_failing_leaves_others_usable_and_marks_stale() {
     assert_eq!(state.services.services.len(), 2);
 
     // Now Vercel fails on next refresh while Render succeeds
-    let req2 = state.next_request_id();
+    let req2 = match state.handle_event(key(KeyCode::Char('r'))).as_slice() {
+        [Effect::FetchAllServices { request_id }] => *request_id,
+        effects => panic!("unexpected refresh effects: {effects:?}"),
+    };
     state.handle_event(AppEvent::ServicesLoaded {
         request_id: req2,
         results: vec![
@@ -531,6 +537,59 @@ fn one_provider_failing_leaves_others_usable_and_marks_stale() {
         .unwrap();
     assert!(vercel.stale);
     assert!(!render.stale);
+}
+
+#[test]
+fn stale_service_response_is_ignored() {
+    let mut state = AppState::new(
+        Config::default(),
+        demo_accounts(),
+        ProviderRegistry::demo(),
+        true,
+    );
+
+    let first_req = match state.start_initial_load().as_slice() {
+        [Effect::FetchAllServices { request_id }] => *request_id,
+        effects => panic!("unexpected initial effects: {effects:?}"),
+    };
+    let second_req = match state.handle_event(key(KeyCode::Char('r'))).as_slice() {
+        [Effect::FetchAllServices { request_id }] => *request_id,
+        effects => panic!("unexpected refresh effects: {effects:?}"),
+    };
+
+    state.handle_event(AppEvent::ServicesLoaded {
+        request_id: second_req,
+        results: vec![(
+            ProviderKind::Render,
+            "acme-prod".to_string(),
+            Ok(vec![sample_service(
+                ProviderKind::Render,
+                "acme-prod",
+                "new-service",
+                "new",
+            )]),
+        )],
+        latency_ms: 10,
+    });
+
+    state.handle_event(AppEvent::ServicesLoaded {
+        request_id: first_req,
+        results: vec![(
+            ProviderKind::Render,
+            "acme-prod".to_string(),
+            Ok(vec![sample_service(
+                ProviderKind::Render,
+                "acme-prod",
+                "old-service",
+                "old",
+            )]),
+        )],
+        latency_ms: 99,
+    });
+
+    assert_eq!(state.services.services.len(), 1);
+    assert_eq!(state.services.services[0].name, "new");
+    assert_eq!(state.services.last_latency_ms, Some(10));
 }
 
 #[test]

@@ -143,6 +143,7 @@ pub struct ServicesState {
     pub selected_idx: usize,
     pub last_latency_ms: Option<u64>,
     pub refreshing: bool,
+    pub active_refresh_req_id: Option<RequestId>,
     pub last_poll_at: Instant,
 }
 
@@ -160,6 +161,7 @@ impl ServicesState {
             selected_idx: 0,
             last_latency_ms: None,
             refreshing: false,
+            active_refresh_req_id: None,
             last_poll_at: now_inst,
         }
     }
@@ -573,6 +575,7 @@ impl AppState {
         }
         let req_id = self.next_request_id();
         self.services.refreshing = true;
+        self.services.active_refresh_req_id = Some(req_id);
         vec![Effect::FetchAllServices { request_id: req_id }]
     }
 
@@ -605,10 +608,10 @@ impl AppState {
             AppEvent::Tick => self.handle_tick(),
             AppEvent::Key(key) => self.handle_key(key),
             AppEvent::ServicesLoaded {
-                request_id: _,
+                request_id,
                 results,
                 latency_ms,
-            } => self.handle_services_loaded(results, latency_ms),
+            } => self.handle_services_loaded(request_id, results, latency_ms),
             AppEvent::DeploymentsLoaded {
                 request_id,
                 service_id,
@@ -658,11 +661,11 @@ impl AppState {
                     && !self.services.refreshing
                     && self.now_inst.duration_since(self.services.last_poll_at) >= interval
                 {
+                    let request_id = self.next_request_id();
                     self.services.refreshing = true;
+                    self.services.active_refresh_req_id = Some(request_id);
                     self.services.last_poll_at = self.now_inst;
-                    effects.push(Effect::FetchAllServices {
-                        request_id: self.next_request_id(),
-                    });
+                    effects.push(Effect::FetchAllServices { request_id });
                 }
             }
             Screen::HistoryLogs => {
@@ -804,11 +807,11 @@ impl AppState {
                     );
                     return Vec::new();
                 }
+                let request_id = self.next_request_id();
                 self.services.refreshing = true;
+                self.services.active_refresh_req_id = Some(request_id);
                 self.services.last_poll_at = self.now_inst;
-                vec![Effect::FetchAllServices {
-                    request_id: self.next_request_id(),
-                }]
+                vec![Effect::FetchAllServices { request_id }]
             }
             KeyCode::Char('j') | KeyCode::Down | KeyCode::Char('l') | KeyCode::Right => {
                 if self.provider_select_idx < max_idx {
@@ -959,11 +962,11 @@ impl AppState {
                     );
                     return Vec::new();
                 }
+                let request_id = self.next_request_id();
                 self.services.refreshing = true;
+                self.services.active_refresh_req_id = Some(request_id);
                 self.services.last_poll_at = self.now_inst;
-                vec![Effect::FetchAllServices {
-                    request_id: self.next_request_id(),
-                }]
+                vec![Effect::FetchAllServices { request_id }]
             }
             KeyCode::Char('j') | KeyCode::Down => {
                 let len = self.services.filtered_services().len();
@@ -1513,9 +1516,15 @@ impl AppState {
 
     fn handle_services_loaded(
         &mut self,
+        request_id: RequestId,
         results: Vec<(ProviderKind, String, Result<Vec<ServiceSummary>, ProviderError>)>,
         latency_ms: u64,
     ) -> Vec<Effect> {
+        if self.services.active_refresh_req_id != Some(request_id) {
+            return Vec::new();
+        }
+
+        self.services.active_refresh_req_id = None;
         self.services.refreshing = false;
         self.services.last_latency_ms = Some(latency_ms);
         self.services.last_poll_at = self.now_inst;

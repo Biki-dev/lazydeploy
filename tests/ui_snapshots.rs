@@ -370,7 +370,10 @@ fn snapshot_stage0_services_table_and_no_color() {
     );
     state.theme = Theme::new(ThemeKind::Green, true);
     let now = Utc.with_ymd_and_hms(2026, 12, 6, 12, 8, 0).unwrap();
-    let req_id = state.next_request_id();
+    let req_id = match state.start_initial_load().as_slice() {
+        [Effect::FetchAllServices { request_id }] => *request_id,
+        effects => panic!("unexpected initial effects: {effects:?}"),
+    };
     state.handle_event_with_clock(
         AppEvent::ServicesLoaded {
             request_id: req_id,

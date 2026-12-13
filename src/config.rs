@@ -1,7 +1,9 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::domain::ProviderKind;
 use crate::theme::ThemeKind;
@@ -164,10 +166,38 @@ pub fn save_config(cfg: &Config, path: &Path) -> Result<()> {
     set_dir_permissions(parent)?;
 
     let serialized = toml::to_string_pretty(cfg).context("failed to serialize config")?;
-    fs::write(path, serialized)
-        .with_context(|| format!("failed to write config file {}", path.display()))?;
-    set_file_permissions(path)?;
+    write_config_atomically(path, serialized.as_bytes())?;
     Ok(())
+}
+
+fn write_config_atomically(path: &Path, contents: &[u8]) -> Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temp_path = parent.join(format!(".config.toml.{stamp}.tmp"));
+
+    let result = (|| -> Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+            .with_context(|| format!("failed to create temporary config {}", temp_path.display()))?;
+        set_file_permissions(&temp_path)?;
+        file.write_all(contents)
+            .with_context(|| format!("failed to write temporary config {}", temp_path.display()))?;
+        file.sync_all()
+            .with_context(|| format!("failed to sync temporary config {}", temp_path.display()))?;
+        fs::rename(&temp_path, path)
+            .with_context(|| format!("failed to replace config file {}", path.display()))?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result
 }
 
 pub fn init_config(path_override: Option<&Path>, force: bool) -> Result<(PathBuf, bool)> {

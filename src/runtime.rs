@@ -152,20 +152,31 @@ fn spawn_effects(
                     let mut handles = Vec::with_capacity(accounts.len());
                     for account in accounts {
                         let reg = registry.clone();
-                        handles.push(tokio::spawn(async move {
-                            let res = match reg.get(account.provider) {
+                        let provider = account.provider;
+                        let account_name = account.name.clone();
+                        let handle_account_name = account_name.clone();
+                        let handle = tokio::spawn(async move {
+                            let res = match reg.get(provider) {
                                 Some(adapter) => adapter.list_services(&account).await,
                                 None => Err(crate::domain::ProviderError::Other {
                                     message: "unsupported provider".to_string(),
                                 }),
                             };
-                            (account.provider, account.name, res)
-                        }));
+                            (provider, account_name, res)
+                        });
+                        handles.push((provider, handle_account_name, handle));
                     }
                     let mut results = Vec::with_capacity(handles.len());
-                    for h in handles {
-                        if let Ok(item) = h.await {
-                            results.push(item);
+                    for (provider, account_name, h) in handles {
+                        match h.await {
+                            Ok(item) => results.push(item),
+                            Err(join_error) => results.push((
+                                provider,
+                                account_name,
+                                Err(crate::domain::ProviderError::Other {
+                                    message: format!("service task failed: {join_error}"),
+                                }),
+                            )),
                         }
                     }
                     let latency_ms = started.elapsed().as_millis() as u64;

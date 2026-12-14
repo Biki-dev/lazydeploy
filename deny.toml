@@ -1,6 +1,9 @@
 [advisories]
 db-urls = ["https://github.com/rustsec/advisory-db"]
-ignore = []
+# chrono has no fixed upgrade in the current dependency graph. Keep this
+# explicit and revisit it when the application migrates to a maintained time
+# library; cargo-audit still reports actionable vulnerabilities separately.
+ignore = ["RUSTSEC-2026-0543"]
 
 [licenses]
 confidence-threshold = 0.8

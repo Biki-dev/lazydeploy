@@ -1,0 +1,75 @@
+# lazydeploy
+
+`lazydeploy` is a local-first deployment operations cockpit for [Vercel](https://vercel.com), [Render](https://render.com), [Fly.io](https://fly.io), and [Railway](https://railway.app). It is written in Rust and uses [Ratatui](https://ratatui.rs) for the terminal UI.
+
+The project brings service status, deployment history, build/runtime logs, filtering, and provider diagnostics into one keyboard-driven interface. It is designed to remain free to build and use: provider API access is performed from your machine and no hosted control plane is required.
+
+## Status
+
+The project is under active Stage 1 development. Provider behavior and capabilities vary by API. Review the provider limitations in the source before using the tool for production operations.
+
+## Install and run
+
+A Rust toolchain with Cargo is required.
+
+```bash
+cargo install --path .
+lazydeploy --help
+```
+
+For local development:
+
+```bash
+cargo run -- --demo
+```
+
+The demo mode uses deterministic fixtures and does not contact provider APIs.
+
+## Configure provider accounts
+
+Initialize a private configuration file:
+
+```bash
+lazydeploy init
+```
+
+Add an account with the provider-specific command shown by:
+
+```bash
+lazydeploy provider add --help
+```
+
+The configuration path can be overridden for testing or isolated environments:
+
+```bash
+lazydeploy --config ./config.toml doctor
+```
+
+Run a provider diagnostic without starting the TUI:
+
+```bash
+lazydeploy doctor
+lazydeploy doctor --json
+```
+
+Keep credentials out of source control and process arguments. Prefer environment-backed or OS-managed secret storage as those options become available for your provider setup.
+
+## Development
+
+```bash
+cargo fmt --all -- --check
+cargo check --all-targets --all-features
+cargo test --all-targets --all-features
+cargo test --doc --all-features
+cargo clippy --all-targets --all-features -- -D warnings
+```
+
+GitHub Actions also runs quality, security, coverage, and release checks. See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull-request workflow.
+
+## Security
+
+Please do not report security vulnerabilities in public issues. Read [SECURITY.md](SECURITY.md) for the responsible disclosure process.
+
+## License
+
+This project is dual-licensed under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE-2.0), at your option.

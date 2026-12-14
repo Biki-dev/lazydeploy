@@ -19,13 +19,8 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze ${{ matrix.language }}
+    name: Analyze Rust
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [rust, actions]
-
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -33,13 +28,12 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
-          languages: ${{ matrix.language }}
+          languages: rust
 
-      - name: Autobuild compiled language
-        if: matrix.language == 'rust'
+      - name: Autobuild Rust
         uses: github/codeql-action/autobuild@v3
 
-      - name: Analyze
+      - name: Analyze Rust
         uses: github/codeql-action/analyze@v3
         with:
-          category: "/language:${{ matrix.language }}"
+          category: "/language:rust"

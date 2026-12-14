@@ -1,0 +1,37 @@
+name: CodeQL
+
+# Code scanning result publication requires GitHub Advanced Security for private
+# repositories. Run this workflow manually after enabling code scanning, or when
+# the repository is public.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze Rust
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: rust
+
+      - name: Autobuild Rust
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Analyze Rust
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:rust"

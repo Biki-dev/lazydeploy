@@ -9,7 +9,9 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
-use crate::providers::{map_http_error, map_reqwest_error, parse_json, require_token, BoxFuture, ProviderAdapter};
+use crate::providers::{
+    map_http_error, map_reqwest_error, parse_json, require_token, BoxFuture, ProviderAdapter,
+};
 
 const VERCEL_API_BASE: &str = "https://api.vercel.com";
 
@@ -35,11 +37,7 @@ impl VercelAdapter {
         let Ok(parsed) = resp.json::<VercelTeamsResponse>().await else {
             return HashMap::new();
         };
-        parsed
-            .teams
-            .into_iter()
-            .map(|t| (t.id, t.slug))
-            .collect()
+        parsed.teams.into_iter().map(|t| (t.id, t.slug)).collect()
     }
 
     async fn fetch_user_scope(&self, token: &str) -> (Option<String>, Option<String>) {
@@ -80,8 +78,11 @@ impl ProviderAdapter for VercelAdapter {
     ) -> BoxFuture<'a, Result<Vec<ServiceSummary>, ProviderError>> {
         Box::pin(async move {
             let token = require_token(account)?;
-            let mut url = Url::parse(&format!("{VERCEL_API_BASE}/v9/projects"))
-                .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            let mut url = Url::parse(&format!("{VERCEL_API_BASE}/v9/projects")).map_err(|e| {
+                ProviderError::Other {
+                    message: e.to_string(),
+                }
+            })?;
             {
                 let mut pairs = url.query_pairs_mut();
                 pairs.append_pair("limit", "50");
@@ -114,14 +115,12 @@ impl ProviderAdapter for VercelAdapter {
             } else {
                 let c1 = self.client.clone();
                 let t1 = token.clone();
-                let teams_fut = tokio::spawn(async move {
-                    VercelAdapter::new(c1).fetch_team_slugs(&t1).await
-                });
+                let teams_fut =
+                    tokio::spawn(async move { VercelAdapter::new(c1).fetch_team_slugs(&t1).await });
                 let c2 = self.client.clone();
                 let t2 = token.clone();
-                let user_fut = tokio::spawn(async move {
-                    VercelAdapter::new(c2).fetch_user_scope(&t2).await
-                });
+                let user_fut =
+                    tokio::spawn(async move { VercelAdapter::new(c2).fetch_user_scope(&t2).await });
                 let teams = teams_fut.await.unwrap_or_default();
                 let user = user_fut.await.unwrap_or((None, None));
                 (teams, user)
@@ -200,8 +199,12 @@ impl ProviderAdapter for VercelAdapter {
     ) -> BoxFuture<'a, Result<DeploymentPage, ProviderError>> {
         Box::pin(async move {
             let token = require_token(account)?;
-            let mut url = Url::parse(&format!("{VERCEL_API_BASE}/v6/deployments"))
-                .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            let mut url =
+                Url::parse(&format!("{VERCEL_API_BASE}/v6/deployments")).map_err(|e| {
+                    ProviderError::Other {
+                        message: e.to_string(),
+                    }
+                })?;
             {
                 let mut pairs = url.query_pairs_mut();
                 pairs.append_pair("projectId", &service.id);
@@ -272,7 +275,9 @@ impl ProviderAdapter for VercelAdapter {
                 });
             }
 
-            let next_cursor = parsed.pagination.and_then(|p| p.next.map(|n| n.to_string()));
+            let next_cursor = parsed
+                .pagination
+                .and_then(|p| p.next.map(|n| n.to_string()));
             let has_more = next_cursor.is_some();
             Ok(DeploymentPage {
                 items,
@@ -301,7 +306,9 @@ impl ProviderAdapter for VercelAdapter {
                 "{VERCEL_API_BASE}/v3/deployments/{}/events",
                 deployment.id
             ))
-            .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            .map_err(|e| ProviderError::Other {
+                message: e.to_string(),
+            })?;
             {
                 let mut pairs = url.query_pairs_mut();
                 pairs.append_pair("builds", "1");
@@ -339,8 +346,7 @@ impl ProviderAdapter for VercelAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let events: Vec<VercelEvent> =
-                parse_json(ProviderKind::Vercel, "fetch logs", &text)?;
+            let events: Vec<VercelEvent> = parse_json(ProviderKind::Vercel, "fetch logs", &text)?;
 
             let mut entries: Vec<LogEntry> = events
                 .into_iter()

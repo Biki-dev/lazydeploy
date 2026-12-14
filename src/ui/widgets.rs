@@ -83,7 +83,13 @@ impl<'a> Widget for SectionRule<'a> {
     }
 }
 
-pub fn render_header(frame: &mut Frame, area: Rect, latency_ms: Option<u64>, subtitle: &str, theme: &Theme) {
+pub fn render_header(
+    frame: &mut Frame,
+    area: Rect,
+    latency_ms: Option<u64>,
+    subtitle: &str,
+    theme: &Theme,
+) {
     let latency_str = latency_ms
         .map(|ms| format!("{ms}ms"))
         .unwrap_or_else(|| "--ms".to_string());

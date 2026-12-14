@@ -96,7 +96,13 @@ impl LogBuffer {
             return format!("id:{id}");
         }
         let mut hasher = Sha256::new();
-        hasher.update(entry.timestamp.timestamp_nanos_opt().unwrap_or(0).to_le_bytes());
+        hasher.update(
+            entry
+                .timestamp
+                .timestamp_nanos_opt()
+                .unwrap_or(0)
+                .to_le_bytes(),
+        );
         hasher.update(b"\0");
         hasher.update(entry.source.as_bytes());
         hasher.update(b"\0");
@@ -222,11 +228,7 @@ mod tests {
             false,
             true,
         );
-        let res = buf.push_live_batch(
-            vec![make_entry(Some("ev1"), 1, "first"), t],
-            false,
-            true,
-        );
+        let res = buf.push_live_batch(vec![make_entry(Some("ev1"), 1, "first"), t], false, true);
         assert_eq!(res.added, 0);
         assert_eq!(res.deduped, 2);
         assert_eq!(buf.dedup_count, 2);

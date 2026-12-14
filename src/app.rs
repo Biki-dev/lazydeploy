@@ -95,7 +95,9 @@ impl StatusFilter {
             StatusFilter::Building => matches!(status, DeploymentStatus::Building),
             StatusFilter::Stopped => matches!(
                 status,
-                DeploymentStatus::Stopped | DeploymentStatus::Canceled | DeploymentStatus::Unknown(_)
+                DeploymentStatus::Stopped
+                    | DeploymentStatus::Canceled
+                    | DeploymentStatus::Unknown(_)
             ),
         }
     }
@@ -226,15 +228,21 @@ impl ServicesState {
                 .then_with(|| a.environment.cmp(&b.environment)),
             ServiceSort::Status => status_rank(&a.status)
                 .cmp(&status_rank(&b.status))
-                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
-            ServiceSort::Age => b
-                .deployed_at
-                .cmp(&a.deployed_at)
-                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
-            ServiceSort::Provider => a
-                .provider
-                .cmp(&b.provider)
-                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
+                .then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                }),
+            ServiceSort::Age => b.deployed_at.cmp(&a.deployed_at).then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            }),
+            ServiceSort::Provider => a.provider.cmp(&b.provider).then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            }),
         });
         out
     }
@@ -443,6 +451,7 @@ impl HistoryLogsState {
 
 /// Side effects emitted by the pure reducer for the Tokio runtime to execute.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum Effect {
     FetchAllServices {
         request_id: RequestId,
@@ -476,7 +485,11 @@ pub enum AppEvent {
     Tick,
     ServicesLoaded {
         request_id: RequestId,
-        results: Vec<(ProviderKind, String, Result<Vec<ServiceSummary>, ProviderError>)>,
+        results: Vec<(
+            ProviderKind,
+            String,
+            Result<Vec<ServiceSummary>, ProviderError>,
+        )>,
         latency_ms: u64,
     },
     DeploymentsLoaded {
@@ -564,9 +577,7 @@ impl AppState {
     }
 
     pub fn active_toast(&self) -> Option<&Toast> {
-        self.toast
-            .as_ref()
-            .filter(|t| self.now_inst < t.expires_at)
+        self.toast.as_ref().filter(|t| self.now_inst < t.expires_at)
     }
 
     pub fn start_initial_load(&mut self) -> Vec<Effect> {
@@ -1517,7 +1528,11 @@ impl AppState {
     fn handle_services_loaded(
         &mut self,
         request_id: RequestId,
-        results: Vec<(ProviderKind, String, Result<Vec<ServiceSummary>, ProviderError>)>,
+        results: Vec<(
+            ProviderKind,
+            String,
+            Result<Vec<ServiceSummary>, ProviderError>,
+        )>,
         latency_ms: u64,
     ) -> Vec<Effect> {
         if self.services.active_refresh_req_id != Some(request_id) {
@@ -1532,7 +1547,9 @@ impl AppState {
         for (provider, account, res) in results {
             match res {
                 Ok(new_svcs) => {
-                    self.services.provider_errors.remove(&(provider, account.clone()));
+                    self.services
+                        .provider_errors
+                        .remove(&(provider, account.clone()));
                     self.services
                         .services
                         .retain(|s| !(s.provider == provider && s.account == account));
@@ -1626,8 +1643,7 @@ impl AppState {
                     // Refreshing top deployments (e.g., watching Building -> Live transition)
                     let mut became_live = false;
                     for fresh in page.items {
-                        if let Some(existing) =
-                            hl.deployments.iter_mut().find(|d| d.id == fresh.id)
+                        if let Some(existing) = hl.deployments.iter_mut().find(|d| d.id == fresh.id)
                         {
                             if existing.status.is_building() && fresh.status.is_live() {
                                 became_live = true;
@@ -1698,10 +1714,8 @@ impl AppState {
                     }
                     match hl.buffer.try_prepend_older(page.entries) {
                         Ok(prepended) => {
-                            let matching_prepended = prepended
-                                .iter()
-                                .filter(|e| hl.filter.matches(e))
-                                .count();
+                            let matching_prepended =
+                                prepended.iter().filter(|e| hl.filter.matches(e)).count();
                             hl.scroll_offset = hl.scroll_offset.saturating_add(matching_prepended);
                             hl.rebuild_filtered_indices();
                             if !hl.has_older_logs {

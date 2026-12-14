@@ -49,8 +49,10 @@ pub fn redact_text(input: &str) -> String {
             matched = true;
             out.push_str(&current[last..m.start()]);
             if rule.replacement.contains("${1}") {
-                rule.regex
-                    .captures(regex_automata::Input::new(&current).range(m.start()..m.end()), &mut caps);
+                rule.regex.captures(
+                    regex_automata::Input::new(&current).range(m.start()..m.end()),
+                    &mut caps,
+                );
                 if let Some(g1) = caps.get_group(1) {
                     out.push_str(&current[g1.start..g1.end]);
                     out.push_str("[REDACTED]");

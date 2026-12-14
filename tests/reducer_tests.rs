@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::{Duration as StdDuration, Instant};
 
 use lazydeploy::app::{AppEvent, AppState, Effect, Screen, ServiceSort, Stage1Pane, StatusFilter};
-use lazydeploy::config::{init_config, add_account, AccountConfig, Config, LogConfig};
+use lazydeploy::config::{add_account, init_config, AccountConfig, Config, LogConfig};
 use lazydeploy::domain::{
     Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode, LogPage,
     ProviderError, ProviderKind, ServiceSummary,
@@ -70,8 +70,10 @@ fn make_log(id: &str, secs: i64, level: LogLevel, msg: &str) -> LogEntry {
 }
 
 fn setup_history_state(max_lines: usize, deployments: Vec<Deployment>) -> AppState {
-    let mut cfg = Config::default();
-    cfg.log = LogConfig { max_lines };
+    let cfg = Config {
+        log: LogConfig { max_lines },
+        ..Config::default()
+    };
     let mut state = AppState::new(cfg, demo_accounts(), ProviderRegistry::demo(), true);
     let svc = sample_service(ProviderKind::Render, "acme-prod", "srv-1", "api");
     let effs = state.open_history_logs_for_service(svc.clone());
@@ -152,12 +154,7 @@ fn follow_pauses_on_scroll_up_and_resumes_on_bottom_or_g() {
         latency_ms: 19,
     });
     assert_eq!(
-        state
-            .history_logs
-            .as_ref()
-            .unwrap()
-            .buffer
-            .new_while_paused,
+        state.history_logs.as_ref().unwrap().buffer.new_while_paused,
         1
     );
 
@@ -221,7 +218,9 @@ fn backfill_refuses_at_buffer_cap_and_preserves_reading_position() {
     let backfill_req = effs
         .iter()
         .find_map(|e| match e {
-            Effect::FetchLogs { request_id, query, .. } if query.is_backfill => Some(*request_id),
+            Effect::FetchLogs {
+                request_id, query, ..
+            } if query.is_backfill => Some(*request_id),
             _ => None,
         })
         .unwrap();
@@ -339,11 +338,8 @@ fn dedup_after_rate_limit_backoff_recovery() {
         .is_in_backoff());
 
     // Advance clock past 4s retry -> tick triggers catch-up poll
-    let effs = state.handle_event_with_clock(
-        AppEvent::Tick,
-        t0 + StdDuration::from_secs(5),
-        Utc::now(),
-    );
+    let effs =
+        state.handle_event_with_clock(AppEvent::Tick, t0 + StdDuration::from_secs(5), Utc::now());
     let catchup_req = effs
         .iter()
         .find_map(|e| match e {
@@ -386,7 +382,12 @@ fn dedup_after_rate_limit_backoff_recovery() {
 fn late_response_from_previous_mode_or_deployment_is_discarded() {
     let deps = vec![
         sample_deployment(ProviderKind::Render, "dep-1", DeploymentStatus::Live, true),
-        sample_deployment(ProviderKind::Render, "dep-2", DeploymentStatus::Stopped, false),
+        sample_deployment(
+            ProviderKind::Render,
+            "dep-2",
+            DeploymentStatus::Stopped,
+            false,
+        ),
     ];
     let mut state = setup_history_state(200, deps);
     let hl = state.history_logs.as_ref().unwrap();
@@ -614,11 +615,8 @@ fn building_to_live_transition_updates_history_and_starts_runtime() {
 
     // Simulate status check refresh returning Live
     let t0 = Instant::now();
-    let effs = state.handle_event_with_clock(
-        AppEvent::Tick,
-        t0 + StdDuration::from_secs(3),
-        Utc::now(),
-    );
+    let effs =
+        state.handle_event_with_clock(AppEvent::Tick, t0 + StdDuration::from_secs(3), Utc::now());
     let dep_req = effs
         .iter()
         .find_map(|e| match e {

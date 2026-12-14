@@ -216,9 +216,9 @@ impl Theme {
             DeploymentStatus::Live => self.hi_style(),
             DeploymentStatus::Building => self.acc_style(),
             DeploymentStatus::Failed => self.bad_style(),
-            DeploymentStatus::Canceled | DeploymentStatus::Stopped | DeploymentStatus::Unknown(_) => {
-                self.dim_style()
-            }
+            DeploymentStatus::Canceled
+            | DeploymentStatus::Stopped
+            | DeploymentStatus::Unknown(_) => self.dim_style(),
         }
     }
 }

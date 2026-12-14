@@ -69,7 +69,10 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, state: &AppState) {
         Screen::ProviderSelect => vec![
             ("j / k, ↑ / ↓", "move between providers"),
             ("Enter / Space", "open services for selected provider"),
-            ("1 - 5", "quick-open All / Vercel / Render / Fly.io / Railway"),
+            (
+                "1 - 5",
+                "quick-open All / Vercel / Render / Fly.io / Railway",
+            ),
             ("r", "refresh all provider accounts"),
             ("t", "cycle theme (green / amber / ice)"),
             ("?", "toggle help"),

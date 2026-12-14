@@ -4,8 +4,8 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use crate::config::{add_account, init_config, AccountConfig};
-use crate::domain::ProviderKind;
 use crate::doctor;
+use crate::domain::ProviderKind;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -170,14 +170,7 @@ fn is_valid_env_var_name(s: &str) -> bool {
 fn looks_like_literal_token(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     let known_prefixes = [
-        "vcp_",
-        "vercel_",
-        "rnd_",
-        "fo1_",
-        "flyv1",
-        "rw_",
-        "ghp_",
-        "gho_",
+        "vcp_", "vercel_", "rnd_", "fo1_", "flyv1", "rw_", "ghp_", "gho_",
     ];
     known_prefixes.iter().any(|p| lower.starts_with(p))
 }

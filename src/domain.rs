@@ -327,9 +327,9 @@ impl ProviderError {
             ProviderError::RateLimited { .. } => "rate limited",
             ProviderError::Timeout { .. } => "provider timeout",
             ProviderError::Unauthorized { .. } => "auth failed",
-            ProviderError::Http { .. } | ProviderError::Network { .. } | ProviderError::Other { .. } => {
-                "provider error"
-            }
+            ProviderError::Http { .. }
+            | ProviderError::Network { .. }
+            | ProviderError::Other { .. } => "provider error",
         }
     }
 }

@@ -106,7 +106,10 @@ pub fn config_dir() -> PathBuf {
     }
     #[cfg(target_os = "macos")]
     if let Some(home) = dirs_sys::home_dir() {
-        return home.join("Library").join("Application Support").join("lazydeploy");
+        return home
+            .join("Library")
+            .join("Application Support")
+            .join("lazydeploy");
     }
     dirs_sys::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -127,7 +130,10 @@ pub fn data_dir() -> PathBuf {
     }
     #[cfg(target_os = "macos")]
     if let Some(home) = dirs_sys::home_dir() {
-        return home.join("Library").join("Application Support").join("lazydeploy");
+        return home
+            .join("Library")
+            .join("Application Support")
+            .join("lazydeploy");
     }
     dirs_sys::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -183,7 +189,9 @@ fn write_config_atomically(path: &Path, contents: &[u8]) -> Result<()> {
             .write(true)
             .create_new(true)
             .open(&temp_path)
-            .with_context(|| format!("failed to create temporary config {}", temp_path.display()))?;
+            .with_context(|| {
+                format!("failed to create temporary config {}", temp_path.display())
+            })?;
         set_file_permissions(&temp_path)?;
         file.write_all(contents)
             .with_context(|| format!("failed to write temporary config {}", temp_path.display()))?;

@@ -79,10 +79,7 @@ fn render_center_selector(frame: &mut Frame, area: Rect, state: &AppState) {
     } else {
         format!("{} services", state.services.services.len())
     };
-    frame.render_widget(
-        SectionRule::new("providers", meta, true, theme),
-        rows[0],
-    );
+    frame.render_widget(SectionRule::new("providers", meta, true, theme), rows[0]);
 
     frame.render_widget(
         Paragraph::new(Span::styled(
@@ -162,7 +159,12 @@ fn describe_choice(
             let svc_count = state.services.services.len();
             let err_count = state.services.provider_errors.len();
             if acc_count == 0 {
-                ("◈", "All Providers", "no accounts configured".to_string(), false)
+                (
+                    "◈",
+                    "All Providers",
+                    "no accounts configured".to_string(),
+                    false,
+                )
             } else if err_count > 0 {
                 (
                     "◈",
@@ -180,11 +182,7 @@ fn describe_choice(
             }
         }
         Some(kind) => {
-            let acc_count = state
-                .accounts
-                .iter()
-                .filter(|a| a.provider == kind)
-                .count();
+            let acc_count = state.accounts.iter().filter(|a| a.provider == kind).count();
             let svc_count = state
                 .services
                 .services

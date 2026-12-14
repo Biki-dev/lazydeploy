@@ -22,7 +22,6 @@ use crate::domain::{
 };
 use crate::redact::redact_text;
 
-
 #[derive(Debug, Deserialize)]
 pub(crate) struct GraphQlResponse<T> {
     pub data: Option<T>,

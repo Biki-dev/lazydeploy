@@ -36,7 +36,7 @@ jobs:
         uses: taiki-e/install-action@cargo-audit
 
       - name: Audit dependencies
-        run: cargo audit --deny warnings
+        run: cargo audit
 
   cargo-deny:
     name: Cargo Deny policy

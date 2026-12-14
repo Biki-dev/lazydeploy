@@ -1,11 +1,9 @@
 name: CodeQL
 
+# Code scanning result publication requires GitHub Advanced Security for private
+# repositories. Run this workflow manually after enabling code scanning, or when
+# the repository is public.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: "41 4 * * 1"
   workflow_dispatch:
 
 permissions:

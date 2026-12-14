@@ -88,7 +88,13 @@ async fn run_event_loop(
         }
 
         // Wait for either terminal input, async task results, tick, or render frame.
-        let ev = wait_next_event(&mut reader, &mut rx, &mut tick_interval, &mut render_interval).await;
+        let ev = wait_next_event(
+            &mut reader,
+            &mut rx,
+            &mut tick_interval,
+            &mut render_interval,
+        )
+        .await;
         match ev {
             LoopTrigger::Term(Ok(Event::Key(key))) => {
                 let effs = state.handle_event(AppEvent::Key(key));
@@ -158,11 +164,7 @@ async fn wait_next_event(
     .await
 }
 
-fn spawn_effects(
-    effects: Vec<Effect>,
-    state: &AppState,
-    tx: &mpsc::UnboundedSender<AppEvent>,
-) {
+fn spawn_effects(effects: Vec<Effect>, state: &AppState, tx: &mpsc::UnboundedSender<AppEvent>) {
     for effect in effects {
         match effect {
             Effect::FetchAllServices { request_id } => {

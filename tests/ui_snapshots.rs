@@ -44,8 +44,10 @@ fn build_render_stage1_state(
     logs: Vec<LogEntry>,
     mode: LogMode,
 ) -> AppState {
-    let mut cfg = Config::default();
-    cfg.log = LogConfig { max_lines: 200 };
+    let cfg = Config {
+        log: LogConfig { max_lines: 200 },
+        ..Config::default()
+    };
     let mut state = AppState::new(cfg, demo_accounts(), ProviderRegistry::demo(), true);
     state.theme = Theme::new(ThemeKind::Green, false);
 
@@ -125,27 +127,77 @@ fn build_render_stage1_state(
 fn sample_history_deployments() -> Vec<Deployment> {
     let base = Utc.with_ymd_and_hms(2026, 12, 6, 12, 8, 0).unwrap();
     vec![
-        ("dep-7c2e8f1x", DeploymentStatus::Live, "push", "7c2e8f1", Some(112), 2 * 60, true),
-        ("dep-5be71c0x", DeploymentStatus::Stopped, "push", "5be71c0", Some(107), 2 * 3600, false),
-        ("dep-0f3a9d2x", DeploymentStatus::Failed, "push", "0f3a9d2", Some(41), 5 * 3600, false),
-        ("dep-c9d8e11x", DeploymentStatus::Stopped, "manual", "c9d8e11", Some(123), 86400, false),
-        ("dep-2a6b4f7x", DeploymentStatus::Canceled, "push", "2a6b4f7", Some(12), 86400, false),
-        ("dep-e41d9a0x", DeploymentStatus::Stopped, "push", "e41d9a0", Some(99), 2 * 86400, false),
+        (
+            "dep-7c2e8f1x",
+            DeploymentStatus::Live,
+            "push",
+            "7c2e8f1",
+            Some(112),
+            2 * 60,
+            true,
+        ),
+        (
+            "dep-5be71c0x",
+            DeploymentStatus::Stopped,
+            "push",
+            "5be71c0",
+            Some(107),
+            2 * 3600,
+            false,
+        ),
+        (
+            "dep-0f3a9d2x",
+            DeploymentStatus::Failed,
+            "push",
+            "0f3a9d2",
+            Some(41),
+            5 * 3600,
+            false,
+        ),
+        (
+            "dep-c9d8e11x",
+            DeploymentStatus::Stopped,
+            "manual",
+            "c9d8e11",
+            Some(123),
+            86400,
+            false,
+        ),
+        (
+            "dep-2a6b4f7x",
+            DeploymentStatus::Canceled,
+            "push",
+            "2a6b4f7",
+            Some(12),
+            86400,
+            false,
+        ),
+        (
+            "dep-e41d9a0x",
+            DeploymentStatus::Stopped,
+            "push",
+            "e41d9a0",
+            Some(99),
+            2 * 86400,
+            false,
+        ),
     ]
     .into_iter()
-    .map(|(id, status, trigger, commit, dur, ago, is_current)| Deployment {
-        id: id.to_string(),
-        provider: ProviderKind::Render,
-        service_id: "srv-render-api".to_string(),
-        raw_status: Some(status.label().to_string()),
-        status,
-        trigger: trigger.to_string(),
-        commit_or_image: commit.to_string(),
-        duration_secs: dur,
-        created_at: base - Duration::seconds(ago),
-        is_current,
-        dashboard_url: format!("https://dashboard.render.com/deploys/{id}"),
-    })
+    .map(
+        |(id, status, trigger, commit, dur, ago, is_current)| Deployment {
+            id: id.to_string(),
+            provider: ProviderKind::Render,
+            service_id: "srv-render-api".to_string(),
+            raw_status: Some(status.label().to_string()),
+            status,
+            trigger: trigger.to_string(),
+            commit_or_image: commit.to_string(),
+            duration_secs: dur,
+            created_at: base - Duration::seconds(ago),
+            is_current,
+            dashboard_url: format!("https://dashboard.render.com/deploys/{id}"),
+        },
+    )
     .collect()
 }
 
@@ -154,10 +206,22 @@ fn sample_logs() -> Vec<LogEntry> {
     (0..18)
         .map(|i| {
             let (level, msg) = match i {
-                5 => (LogLevel::Warn, "retrying payment provider (attempt 2/5)".to_string()),
-                9 => (LogLevel::Error, "connection reset by peer: redis:6379".to_string()),
-                12 => (LogLevel::Warn, "upstream 502 bad gateway on /checkout".to_string()),
-                _ => (LogLevel::Info, format!("job #{} handled in {}ms", 4810 + i, 20 + i)),
+                5 => (
+                    LogLevel::Warn,
+                    "retrying payment provider (attempt 2/5)".to_string(),
+                ),
+                9 => (
+                    LogLevel::Error,
+                    "connection reset by peer: redis:6379".to_string(),
+                ),
+                12 => (
+                    LogLevel::Warn,
+                    "upstream 502 bad gateway on /checkout".to_string(),
+                ),
+                _ => (
+                    LogLevel::Info,
+                    format!("job #{} handled in {}ms", 4810 + i, 20 + i),
+                ),
             };
             LogEntry {
                 event_id: Some(format!("ev-{i}")),

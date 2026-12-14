@@ -8,7 +8,9 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
-use crate::providers::{map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter};
+use crate::providers::{
+    map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter,
+};
 
 const RENDER_API_BASE: &str = "https://api.render.com/v1";
 
@@ -41,8 +43,11 @@ impl ProviderAdapter for RenderAdapter {
     ) -> BoxFuture<'a, Result<Vec<ServiceSummary>, ProviderError>> {
         Box::pin(async move {
             let token = require_token(account)?;
-            let mut url = Url::parse(&format!("{RENDER_API_BASE}/services"))
-                .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            let mut url = Url::parse(&format!("{RENDER_API_BASE}/services")).map_err(|e| {
+                ProviderError::Other {
+                    message: e.to_string(),
+                }
+            })?;
             url.query_pairs_mut().append_pair("limit", "50");
 
             let resp = self
@@ -157,7 +162,9 @@ impl ProviderAdapter for RenderAdapter {
                 "{RENDER_API_BASE}/services/{}/deploys",
                 service.id
             ))
-            .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            .map_err(|e| ProviderError::Other {
+                message: e.to_string(),
+            })?;
             {
                 let mut pairs = url.query_pairs_mut();
                 pairs.append_pair("limit", &limit.to_string());
@@ -198,7 +205,11 @@ impl ProviderAdapter for RenderAdapter {
                     let duration_secs = match (d.created_at, d.finished_at) {
                         (Some(start), Some(end)) => {
                             let s = end.signed_duration_since(start).num_seconds();
-                            if s >= 0 { Some(s as u64) } else { None }
+                            if s >= 0 {
+                                Some(s as u64)
+                            } else {
+                                None
+                            }
                         }
                         _ => None,
                     };
@@ -245,16 +256,18 @@ impl ProviderAdapter for RenderAdapter {
     ) -> BoxFuture<'a, Result<LogPage, ProviderError>> {
         Box::pin(async move {
             let token = require_token(account)?;
-            let owner_id = if service.project.starts_with("tea-")
-                || service.project.starts_with("usr-")
-            {
-                Some(service.project.clone())
-            } else {
-                self.fetch_default_owner_id(&token).await
-            };
+            let owner_id =
+                if service.project.starts_with("tea-") || service.project.starts_with("usr-") {
+                    Some(service.project.clone())
+                } else {
+                    self.fetch_default_owner_id(&token).await
+                };
 
-            let mut url = Url::parse(&format!("{RENDER_API_BASE}/logs"))
-                .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            let mut url = Url::parse(&format!("{RENDER_API_BASE}/logs")).map_err(|e| {
+                ProviderError::Other {
+                    message: e.to_string(),
+                }
+            })?;
             let log_type = match mode {
                 LogMode::Build => "build",
                 LogMode::Runtime => "app",

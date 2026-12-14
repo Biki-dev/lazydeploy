@@ -111,13 +111,15 @@ impl ProviderAdapter for DemoAdapter {
             let now = Utc::now();
             let ticks = self.state.current_tick(&format!("build:{}", service.id));
             let all = build_demo_deployments(self.kind, &service.id, now, ticks >= 3);
-            let offset = cursor
-                .and_then(|c| c.parse::<usize>().ok())
-                .unwrap_or(0);
+            let offset = cursor.and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
             let end = (offset + limit).min(all.len());
             let items = all[offset..end].to_vec();
             let has_more = end < all.len();
-            let next_cursor = if has_more { Some(end.to_string()) } else { None };
+            let next_cursor = if has_more {
+                Some(end.to_string())
+            } else {
+                None
+            };
             Ok(DeploymentPage {
                 items,
                 next_cursor,
@@ -212,20 +214,18 @@ impl ProviderAdapter for DemoAdapter {
                         })
                         .collect()
                 } else if step <= 22 {
-                    vec![
-                        LogEntry {
-                            event_id: Some(format!("{prefix}-bld-{step}")),
-                            timestamp: now,
-                            level: LogLevel::Info,
-                            provider_label: self.kind.slug().to_string(),
-                            source: "build".to_string(),
-                            message: if step == 22 {
-                                "build finished · compiled in 16.2s".to_string()
-                            } else {
-                                format!("compiling module {step}/22")
-                            },
+                    vec![LogEntry {
+                        event_id: Some(format!("{prefix}-bld-{step}")),
+                        timestamp: now,
+                        level: LogLevel::Info,
+                        provider_label: self.kind.slug().to_string(),
+                        source: "build".to_string(),
+                        message: if step == 22 {
+                            "build finished · compiled in 16.2s".to_string()
+                        } else {
+                            format!("compiling module {step}/22")
                         },
-                    ]
+                    }]
                 } else {
                     Vec::new()
                 };
@@ -272,7 +272,8 @@ impl ProviderAdapter for DemoAdapter {
             }
 
             let tick = if deployment.is_current && deployment.status.is_live() {
-                self.state.next_tick(&format!("live:{prefix}:{}", mode.label()))
+                self.state
+                    .next_tick(&format!("live:{prefix}:{}", mode.label()))
             } else {
                 0
             };
@@ -357,7 +358,10 @@ fn live_tick_entry(
     let (level, msg) = match (mode, tick % 6) {
         (LogMode::Http, 2) => (
             LogLevel::Warn,
-            format!("POST /v1/checkout 502 upstream timeout ({}ms)", 1200 + tick * 7),
+            format!(
+                "POST /v1/checkout 502 upstream timeout ({}ms)",
+                1200 + tick * 7
+            ),
         ),
         (LogMode::Http, 4) => (
             LogLevel::Error,
@@ -373,7 +377,10 @@ fn live_tick_entry(
         ),
         (_, 5) => (
             LogLevel::Error,
-            format!("connection reset by peer: redis:6379 (job #{})", 4800 + tick),
+            format!(
+                "connection reset by peer: redis:6379 (job #{})",
+                4800 + tick
+            ),
         ),
         _ => (
             LogLevel::Info,
@@ -410,7 +417,10 @@ fn seed_logs(
         ],
         LogMode::Runtime => vec![
             (LogLevel::Info, "booting service process on 0.0.0.0:8080"),
-            (LogLevel::Info, "connected to postgres primary pool (max=16)"),
+            (
+                LogLevel::Info,
+                "connected to postgres primary pool (max=16)",
+            ),
             (LogLevel::Info, "listening for incoming requests"),
             (LogLevel::Info, "job #4818 handled in 19ms"),
             (LogLevel::Info, "job #4819 handled in 31ms"),
@@ -419,15 +429,24 @@ fn seed_logs(
             (LogLevel::Error, "connection reset by peer: redis:6379"),
             (LogLevel::Info, "redis pool reconnected in 8ms"),
             (LogLevel::Info, "job #4821 handled in 41ms"),
-            (LogLevel::Warn, "slow query detected (212ms) on invoices_idx"),
+            (
+                LogLevel::Warn,
+                "slow query detected (212ms) on invoices_idx",
+            ),
             (LogLevel::Info, "healthcheck passed (200 ok)"),
         ],
         LogMode::Http => vec![
             (LogLevel::Info, "GET /healthz 200 4ms"),
             (LogLevel::Info, "GET /api/projects 200 38ms"),
-            (LogLevel::Warn, "POST /api/checkout 502 upstream timeout 1420ms"),
+            (
+                LogLevel::Warn,
+                "POST /api/checkout 502 upstream timeout 1420ms",
+            ),
             (LogLevel::Info, "POST /api/checkout 200 91ms"),
-            (LogLevel::Error, "GET /api/billing/sync 500 error in handler"),
+            (
+                LogLevel::Error,
+                "GET /api/billing/sync 500 error in handler",
+            ),
             (LogLevel::Info, "GET /api/services 200 22ms"),
         ],
     };

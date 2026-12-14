@@ -71,10 +71,7 @@ impl ProviderAdapter for FlyAdapter {
 
             let req = apply_fly_auth(self.client.post(FLY_GQL_URL), &token)
                 .json(&json!({ "query": query }));
-            let resp = req
-                .send()
-                .await
-                .map_err(map_reqwest_error)?;
+            let resp = req.send().await.map_err(map_reqwest_error)?;
             let status = resp.status();
             let headers = resp.headers().clone();
             let text = resp.text().await.map_err(map_reqwest_error)?;
@@ -85,10 +82,7 @@ impl ProviderAdapter for FlyAdapter {
             let parsed: FlyAppsData = parse_graphql(ProviderKind::Fly, "list apps", &text)?;
 
             let now = Utc::now();
-            let nodes = parsed
-                .apps
-                .map(|a| a.nodes)
-                .unwrap_or_default();
+            let nodes = parsed.apps.map(|a| a.nodes).unwrap_or_default();
 
             let services = nodes
                 .into_iter()
@@ -175,14 +169,16 @@ impl ProviderAdapter for FlyAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let parsed: FlyReleasesData =
-                parse_graphql(ProviderKind::Fly, "list releases", &text)?;
+            let parsed: FlyReleasesData = parse_graphql(ProviderKind::Fly, "list releases", &text)?;
 
             let releases = parsed.app.and_then(|a| a.releases);
             let (nodes, has_more, next_cursor) = match releases {
                 Some(r) => (
                     r.nodes,
-                    r.page_info.as_ref().map(|p| p.has_next_page).unwrap_or(false),
+                    r.page_info
+                        .as_ref()
+                        .map(|p| p.has_next_page)
+                        .unwrap_or(false),
                     r.page_info.and_then(|p| p.end_cursor),
                 ),
                 None => (Vec::new(), false, None),
@@ -234,11 +230,10 @@ impl ProviderAdapter for FlyAdapter {
                 });
             }
             let token = require_token(account)?;
-            let mut url = url::Url::parse(&format!(
-                "{FLY_LOGS_BASE}/apps/{}/logs",
-                service.id
-            ))
-            .map_err(|e| ProviderError::Other { message: e.to_string() })?;
+            let mut url = url::Url::parse(&format!("{FLY_LOGS_BASE}/apps/{}/logs", service.id))
+                .map_err(|e| ProviderError::Other {
+                    message: e.to_string(),
+                })?;
             if let Some(next) = &query.cursor {
                 url.query_pairs_mut().append_pair("next_token", next);
             }
@@ -431,7 +426,12 @@ mod tests {
         let parsed: FlyLogsResponse = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.data.len(), 1);
         assert_eq!(
-            parsed.data[0].attributes.as_ref().unwrap().message.as_deref(),
+            parsed.data[0]
+                .attributes
+                .as_ref()
+                .unwrap()
+                .message
+                .as_deref(),
             Some("listening on [::]:8080")
         );
         assert_eq!(

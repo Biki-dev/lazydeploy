@@ -98,10 +98,7 @@ impl ProviderAdapter for RailwayAdapter {
 
             let now = Utc::now();
             let mut out = Vec::new();
-            let edges = parsed
-                .projects
-                .map(|p| p.edges)
-                .unwrap_or_default();
+            let edges = parsed.projects.map(|p| p.edges).unwrap_or_default();
 
             for pe in edges {
                 let proj = pe.node;
@@ -211,7 +208,10 @@ impl ProviderAdapter for RailwayAdapter {
             let (edges, has_more, next_cursor) = match conn {
                 Some(c) => (
                     c.edges,
-                    c.page_info.as_ref().map(|p| p.has_next_page).unwrap_or(false),
+                    c.page_info
+                        .as_ref()
+                        .map(|p| p.has_next_page)
+                        .unwrap_or(false),
                     c.page_info.and_then(|p| p.end_cursor),
                 ),
                 None => (Vec::new(), false, None),
@@ -307,8 +307,7 @@ impl ProviderAdapter for RailwayAdapter {
                 return Err(map_http_error(status, &headers, &text));
             }
 
-            let val: serde_json::Value =
-                parse_json(ProviderKind::Railway, "fetch logs", &text)?;
+            let val: serde_json::Value = parse_json(ProviderKind::Railway, "fetch logs", &text)?;
             let arr = val
                 .get("data")
                 .and_then(|d| d.get(field))
@@ -329,8 +328,14 @@ impl ProviderAdapter for RailwayAdapter {
                     if mode == LogMode::Http {
                         let method = item.get("method").and_then(|v| v.as_str()).unwrap_or("GET");
                         let path = item.get("path").and_then(|v| v.as_str()).unwrap_or("/");
-                        let code = item.get("httpStatus").and_then(|v| v.as_u64()).unwrap_or(200);
-                        let dur = item.get("totalDuration").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let code = item
+                            .get("httpStatus")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(200);
+                        let dur = item
+                            .get("totalDuration")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
                         let level = if code >= 500 {
                             LogLevel::Error
                         } else if code >= 400 {

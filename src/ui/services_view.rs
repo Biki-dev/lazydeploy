@@ -9,8 +9,8 @@ use ratatui::{
 use crate::app::{AppState, ServiceSort, StatusFilter};
 use crate::domain::{format_age, DeploymentStatus, ProviderKind, ServiceSummary};
 use crate::ui::widgets::{
-    display_width, footer_line, pad_to_width, render_header, render_toast,
-    truncate_with_ellipsis, SectionRule,
+    display_width, footer_line, pad_to_width, render_header, render_toast, truncate_with_ellipsis,
+    SectionRule,
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
@@ -58,12 +58,25 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
         (scroll + 1, end)
     };
     let meta = if state.services.refreshing {
-        format!("refreshing · {range_start}-{range_end} of {} · sort {}", filtered.len(), state.services.sort_by.label())
+        format!(
+            "refreshing · {range_start}-{range_end} of {} · sort {}",
+            filtered.len(),
+            state.services.sort_by.label()
+        )
     } else {
-        format!("{range_start}-{range_end} of {} · sort {}", filtered.len(), state.services.sort_by.label())
+        format!(
+            "{range_start}-{range_end} of {} · sort {}",
+            filtered.len(),
+            state.services.sort_by.label()
+        )
     };
     frame.render_widget(
-        SectionRule::new("services", meta, !state.services.search_focused, &state.theme),
+        SectionRule::new(
+            "services",
+            meta,
+            !state.services.search_focused,
+            &state.theme,
+        ),
         chunks[5],
     );
 
@@ -112,10 +125,22 @@ fn render_summary_matrix(
     let theme = &state.theme;
     let all = &state.services.services;
 
-    let live_cnt = all.iter().filter(|s| StatusFilter::Live.matches(&s.status)).count();
-    let failed_cnt = all.iter().filter(|s| StatusFilter::Failed.matches(&s.status)).count();
-    let building_cnt = all.iter().filter(|s| StatusFilter::Building.matches(&s.status)).count();
-    let stopped_cnt = all.iter().filter(|s| StatusFilter::Stopped.matches(&s.status)).count();
+    let live_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Live.matches(&s.status))
+        .count();
+    let failed_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Failed.matches(&s.status))
+        .count();
+    let building_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Building.matches(&s.status))
+        .count();
+    let stopped_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Stopped.matches(&s.status))
+        .count();
 
     let blocks = [
         (live_cnt, "live", theme.key_style()),
@@ -125,8 +150,8 @@ fn render_summary_matrix(
     ];
 
     let mut row_spans: [Vec<Span<'static>>; 4] = [vec![], vec![], vec![], vec![]];
-    for r in 0..4 {
-        row_spans[r].push(Span::raw(" "));
+    for row in &mut row_spans {
+        row.push(Span::raw(" "));
     }
 
     let mut left_width = 1usize;
@@ -148,7 +173,12 @@ fn render_summary_matrix(
         filtered.to_vec()
     };
     let selected_id = filtered
-        .get(state.services.selected_idx.min(filtered.len().saturating_sub(1)))
+        .get(
+            state
+                .services
+                .selected_idx
+                .min(filtered.len().saturating_sub(1)),
+        )
         .map(|s| s.id.as_str());
 
     let avail_dots = (area.width as usize).saturating_sub(left_width + 2) / 2;
@@ -221,10 +251,22 @@ fn render_filter_chips(frame: &mut Frame, area: Rect, state: &AppState) {
     }
 
     // Line 2: status
-    let live_cnt = all.iter().filter(|s| StatusFilter::Live.matches(&s.status)).count();
-    let failed_cnt = all.iter().filter(|s| StatusFilter::Failed.matches(&s.status)).count();
-    let building_cnt = all.iter().filter(|s| StatusFilter::Building.matches(&s.status)).count();
-    let stopped_cnt = all.iter().filter(|s| StatusFilter::Stopped.matches(&s.status)).count();
+    let live_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Live.matches(&s.status))
+        .count();
+    let failed_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Failed.matches(&s.status))
+        .count();
+    let building_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Building.matches(&s.status))
+        .count();
+    let stopped_cnt = all
+        .iter()
+        .filter(|s| StatusFilter::Stopped.matches(&s.status))
+        .count();
 
     let line2 = vec![
         Span::styled(" status   ", theme.key_style()),
@@ -247,16 +289,13 @@ fn render_filter_chips(frame: &mut Frame, area: Rect, state: &AppState) {
         ),
     ];
 
-    frame.render_widget(Paragraph::new(vec![Line::from(line1), Line::from(line2)]), area);
+    frame.render_widget(
+        Paragraph::new(vec![Line::from(line1), Line::from(line2)]),
+        area,
+    );
 }
 
-fn render_search_bar(
-    frame: &mut Frame,
-    area: Rect,
-    state: &AppState,
-    shown: usize,
-    total: usize,
-) {
+fn render_search_bar(frame: &mut Frame, area: Rect, state: &AppState, shown: usize, total: usize) {
     let theme = &state.theme;
     let txt = state.services.search_input.value();
     let mut spans = vec![Span::styled(
@@ -315,10 +354,26 @@ fn render_search_bar(
 
 fn render_table_header(frame: &mut Frame, area: Rect, state: &AppState) {
     let sort = state.services.sort_by;
-    let status_h = if sort == ServiceSort::Status { "STATUS ↑" } else { "STATUS" };
-    let prov_h = if sort == ServiceSort::Provider { "PROVIDER ↑" } else { "PROVIDER" };
-    let svc_h = if sort == ServiceSort::Name { "SERVICE ↑" } else { "SERVICE" };
-    let age_h = if sort == ServiceSort::Age { "AGE ↑" } else { "AGE" };
+    let status_h = if sort == ServiceSort::Status {
+        "STATUS ↑"
+    } else {
+        "STATUS"
+    };
+    let prov_h = if sort == ServiceSort::Provider {
+        "PROVIDER ↑"
+    } else {
+        "PROVIDER"
+    };
+    let svc_h = if sort == ServiceSort::Name {
+        "SERVICE ↑"
+    } else {
+        "SERVICE"
+    };
+    let age_h = if sort == ServiceSort::Age {
+        "AGE ↑"
+    } else {
+        "AGE"
+    };
 
     let line = format!(
         "   {:<11} {:<10} {:<12} {:<24} {:<7} {:<11}{:>5}     {}",
@@ -367,22 +422,14 @@ fn render_table_rows(
     let vh = area.height as usize;
     let total = filtered.len();
     let selected = state.services.selected_idx.min(total - 1);
-    let scroll = if selected >= vh {
-        selected + 1 - vh
-    } else {
-        0
-    };
+    let scroll = if selected >= vh { selected + 1 - vh } else { 0 };
 
     let (thumb_start, thumb_len) = if total <= vh {
         (0, vh)
     } else {
         let len = ((vh * vh) / total).max(1).min(vh);
         let max_scroll = total - vh;
-        let pos = if max_scroll == 0 {
-            0
-        } else {
-            (scroll * (vh - len)) / max_scroll
-        };
+        let pos = (scroll * (vh - len)).checked_div(max_scroll).unwrap_or(0);
         (pos, len)
     };
 
@@ -434,7 +481,10 @@ fn render_table_rows(
             .provider_errors
             .contains_key(&(svc.provider, svc.account.clone()));
         let sync = if has_err {
-            format!("⚠ {}", state.services.provider_errors[&(svc.provider, svc.account.clone())].short_label())
+            format!(
+                "⚠ {}",
+                state.services.provider_errors[&(svc.provider, svc.account.clone())].short_label()
+            )
         } else if svc.stale {
             format!("⚠ {} old", format_age(svc.last_refresh, state.now_utc))
         } else {
@@ -460,18 +510,27 @@ fn render_table_rows(
         let mut spans = vec![
             bar_left,
             Span::styled(format!("{} ", pad_to_width(&status_txt, 11)), status_style),
-            Span::styled(format!("{} ", pad_to_width(svc.provider.slug(), 10)), dim_style),
+            Span::styled(
+                format!("{} ", pad_to_width(svc.provider.slug(), 10)),
+                dim_style,
+            ),
             Span::styled(format!("{} ", pad_to_width(&svc.account, 12)), dim_style),
             Span::styled(format!("{} ", pad_to_width(&svc.name, 24)), name_style),
             Span::styled(format!("{} ", pad_to_width(&svc.environment, 7)), dim_style),
-            Span::styled(format!("{} ", pad_to_width(&svc.commit_or_image, 11)), dim_style),
+            Span::styled(
+                format!("{} ", pad_to_width(&svc.commit_or_image, 11)),
+                dim_style,
+            ),
             Span::styled(format!("  {:>5}  ", pad_to_width(&age, 5)), dim_style),
-            Span::styled(format!(" {}",pad_to_width(&sync, 10)), sync_style),
+            Span::styled(format!(" {}", pad_to_width(&sync, 10)), sync_style),
         ];
 
         let used: usize = spans.iter().map(|s| display_width(&s.content)).sum();
         if used < content_width {
-            spans.push(Span::styled(" ".repeat(content_width - used), theme.fg_style()));
+            spans.push(Span::styled(
+                " ".repeat(content_width - used),
+                theme.fg_style(),
+            ));
         }
         spans.push(bar_ch);
         lines.push(Line::from(spans));
@@ -496,12 +555,14 @@ fn render_selected_inspector(
     ])
     .split(area);
 
-    frame.render_widget(
-        SectionRule::new("selected", "", false, theme),
-        rows[0],
-    );
+    frame.render_widget(SectionRule::new("selected", "", false, theme), rows[0]);
 
-    let selected = filtered.get(state.services.selected_idx.min(filtered.len().saturating_sub(1)));
+    let selected = filtered.get(
+        state
+            .services
+            .selected_idx
+            .min(filtered.len().saturating_sub(1)),
+    );
     if let Some(svc) = selected {
         let left = vec![
             Span::styled(format!(" {} ", svc.name), theme.key_style()),
@@ -539,7 +600,10 @@ fn render_selected_inspector(
                 theme.dim_style(),
             ),
             Span::styled(svc.commit_or_image.clone(), theme.fg_style()),
-            Span::styled(format!(" · deployed {age} ago · refreshed {refreshed}"), theme.dim_style()),
+            Span::styled(
+                format!(" · deployed {age} ago · refreshed {refreshed}"),
+                theme.dim_style(),
+            ),
         ]);
         frame.render_widget(Paragraph::new(r2), rows[2]);
 

@@ -47,13 +47,11 @@ impl PollState {
 
     pub fn remaining_secs(&self, now: Instant) -> u64 {
         match self {
-            PollState::RateLimited { retry_at, .. } | PollState::ProviderError { retry_at, .. } => {
-                if *retry_at > now {
-                    let rem = retry_at.duration_since(now);
-                    rem.as_secs() + u64::from(rem.subsec_millis() > 0)
-                } else {
-                    0
-                }
+            PollState::RateLimited { retry_at, .. } | PollState::ProviderError { retry_at, .. }
+                if *retry_at > now =>
+            {
+                let rem = retry_at.duration_since(now);
+                rem.as_secs() + u64::from(rem.subsec_millis() > 0)
             }
             _ => 0,
         }
@@ -90,16 +88,16 @@ impl PollState {
             } => {
                 let rem = self.remaining_secs(now_inst);
                 if rem == 0 {
-                    format!("⏸ rate limited · backoff {backoff_secs}s · retrying… · attempt {attempt}")
+                    format!(
+                        "⏸ rate limited · backoff {backoff_secs}s · retrying… · attempt {attempt}"
+                    )
                 } else {
                     format!(
                         "⏸ rate limited · backoff {backoff_secs}s · retry in {rem}s · attempt {attempt}"
                     )
                 }
             }
-            PollState::ProviderError {
-                is_timeout, ..
-            } => {
+            PollState::ProviderError { is_timeout, .. } => {
                 let rem = self.remaining_secs(now_inst);
                 let label = if *is_timeout {
                     "provider timeout"
@@ -133,7 +131,11 @@ pub fn compute_backoff_secs(attempt: u32, retry_after_hint: Option<u64>, with_ji
     (base + jitter).min(BACKOFF_CAP_SECS)
 }
 
-pub fn backoff_duration(attempt: u32, retry_after_hint: Option<u64>, with_jitter: bool) -> Duration {
+pub fn backoff_duration(
+    attempt: u32,
+    retry_after_hint: Option<u64>,
+    with_jitter: bool,
+) -> Duration {
     Duration::from_secs(compute_backoff_secs(attempt, retry_after_hint, with_jitter))
 }
 
@@ -145,7 +147,10 @@ pub fn parse_rate_limit_retry_after(headers: &HeaderMap, now: DateTime<Utc>) -> 
             return Some(secs.max(1));
         }
         if let Ok(dt) = DateTime::parse_from_rfc2822(trimmed) {
-            let delta = dt.with_timezone(&Utc).signed_duration_since(now).num_seconds();
+            let delta = dt
+                .with_timezone(&Utc)
+                .signed_duration_since(now)
+                .num_seconds();
             return Some(delta.max(1) as u64);
         }
     }

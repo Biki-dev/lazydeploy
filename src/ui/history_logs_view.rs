@@ -10,20 +10,20 @@ use crate::app::{AppState, HistoryLogsState, Stage1Pane, HISTORY_VISIBLE_ROWS};
 use crate::backoff::PollState;
 use crate::domain::{format_age, format_duration, LogLevel, LogMode};
 use crate::ui::widgets::{
-    display_width, footer_line, pad_to_width, render_header, render_toast,
-    truncate_with_ellipsis, SectionRule,
+    display_width, footer_line, pad_to_width, render_header, render_toast, truncate_with_ellipsis,
+    SectionRule,
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, state: &mut AppState) {
     let logs_min = if area.height >= 32 { 17 } else { 15 };
     let chunks = Layout::vertical([
-        Constraint::Length(1),        // header
-        Constraint::Length(1),        // spacer below header
-        Constraint::Length(1),        // context breadcrumb
-        Constraint::Length(9),        // deployment history
-        Constraint::Min(logs_min),    // logs pane
-        Constraint::Length(1),        // toast
-        Constraint::Length(2),        // footer
+        Constraint::Length(1),     // header
+        Constraint::Length(1),     // spacer below header
+        Constraint::Length(1),     // context breadcrumb
+        Constraint::Length(9),     // deployment history
+        Constraint::Min(logs_min), // logs pane
+        Constraint::Length(1),     // toast
+        Constraint::Length(2),     // footer
     ])
     .split(area);
 
@@ -106,7 +106,10 @@ fn render_context_line(
             format!("{} {}", status.glyph(), status.label()),
             theme.status_style(status),
         ),
-        Span::styled(format!(" · {} · {dep_id}", hl.service.account), theme.dim_style()),
+        Span::styled(
+            format!(" · {} · {dep_id}", hl.service.account),
+            theme.dim_style(),
+        ),
     ];
     match &hl.poll_state {
         PollState::RateLimited { .. } => {
@@ -140,10 +143,10 @@ fn render_history_pane(
     now_utc: chrono::DateTime<chrono::Utc>,
 ) {
     let rows = Layout::vertical([
-        Constraint::Length(1),                        // section rule
-        Constraint::Length(1),                        // column header
+        Constraint::Length(1),                           // section rule
+        Constraint::Length(1),                           // column header
         Constraint::Length(HISTORY_VISIBLE_ROWS as u16), // 6 deployment rows
-        Constraint::Length(1),                        // older deployments row
+        Constraint::Length(1),                           // older deployments row
     ])
     .split(area);
 
@@ -412,7 +415,10 @@ fn render_filter_input_line(
                 left_spans.push(Span::styled(after, theme.fg_style()));
             }
             None => {
-                left_spans.push(Span::styled(" ", theme.fg_style().add_modifier(Modifier::REVERSED)));
+                left_spans.push(Span::styled(
+                    " ",
+                    theme.fg_style().add_modifier(Modifier::REVERSED),
+                ));
             }
         }
     } else {
@@ -487,11 +493,7 @@ fn render_log_viewport(
     } else {
         let len = ((vh * vh) / total).max(1).min(vh);
         let max_scroll = total - vh;
-        let pos = if max_scroll == 0 {
-            0
-        } else {
-            (start * (vh - len)) / max_scroll
-        };
+        let pos = (start * (vh - len)).checked_div(max_scroll).unwrap_or(0);
         (pos, len)
     };
 
@@ -606,7 +608,8 @@ fn render_follow_summary_line(
     let total = hl.buffer.len();
     let right = format!("{shown}/{total} shown · {} ", hl.filter.mode_summary());
 
-    let gap = (area.width as usize).saturating_sub(display_width(&follow_text) + display_width(&right));
+    let gap =
+        (area.width as usize).saturating_sub(display_width(&follow_text) + display_width(&right));
     let line = Line::from(vec![
         Span::styled(follow_text, follow_style),
         Span::raw(" ".repeat(gap)),

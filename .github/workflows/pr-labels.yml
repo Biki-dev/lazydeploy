@@ -1,0 +1,88 @@
+name: Pull request labels
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  label:
+    name: Classify pull request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply size and area labels
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+
+            const definitions = {
+              'size/XS': { color: '3CB371', description: 'Change is 10 lines or fewer' },
+              'size/S': { color: '7BC96F', description: 'Change is 11–50 lines' },
+              'size/M': { color: 'F9D65C', description: 'Change is 51–200 lines' },
+              'size/L': { color: 'F4A261', description: 'Change is 201–500 lines' },
+              'size/XL': { color: 'E76F51', description: 'Change is more than 500 lines' },
+              'area/rust': { color: 'DEA584', description: 'Rust source or Cargo changes' },
+              'area/tests': { color: 'BFD4F2', description: 'Tests or test fixtures' },
+              'area/ci': { color: '5319E7', description: 'CI or GitHub Actions changes' },
+              'area/docs': { color: '0075CA', description: 'Documentation changes' },
+              'area/security': { color: 'D93F0B', description: 'Security or dependency policy changes' },
+            };
+
+            for (const [name, definition] of Object.entries(definitions)) {
+              try {
+                await github.rest.issues.getLabel({ owner: context.repo.owner, repo: context.repo.repo, name });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name,
+                  color: definition.color,
+                  description: definition.description,
+                });
+              }
+            }
+
+            const changed = files.reduce((total, file) => total + file.additions + file.deletions, 0);
+            const size = changed <= 10 ? 'size/XS'
+              : changed <= 50 ? 'size/S'
+              : changed <= 200 ? 'size/M'
+              : changed <= 500 ? 'size/L'
+              : 'size/XL';
+
+            const areas = new Set();
+            for (const file of files) {
+              const path = file.filename;
+              if (path.startsWith('.github/') || path === 'deny.toml') areas.add('area/ci');
+              if (path.endsWith('.rs') || path === 'Cargo.toml' || path === 'Cargo.lock') areas.add('area/rust');
+              if (path.startsWith('tests/') || path.includes('/tests/')) areas.add('area/tests');
+              if (/^(README|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|LICENSE)/i.test(path) || path.startsWith('docs/')) areas.add('area/docs');
+              if (path === 'deny.toml' || path.includes('security') || path === '.github/dependabot.yml') areas.add('area/security');
+            }
+
+            const current = (pr.labels || []).map(label => typeof label === 'string' ? label : label.name);
+            const stale = current.filter(name => name.startsWith('size/'));
+            for (const name of stale) {
+              await github.rest.issues.removeLabel({ owner: context.repo.owner, repo: context.repo.repo, issue_number: pr.number, name });
+            }
+
+            const desired = [size, ...areas];
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              labels: desired,
+            });
+
+            core.info(`Applied ${desired.join(', ')} to ${changed} changed lines across ${files.length} files.`);

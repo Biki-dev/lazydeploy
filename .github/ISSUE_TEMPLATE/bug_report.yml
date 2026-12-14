@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a reproducible problem in lazydeploy
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include API tokens, private URLs, or sensitive provider data.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: 0.1.0 or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and terminal
+      placeholder: Ubuntu 24.04, bash, kitty
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and account type
+      placeholder: Railway, personal account
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include commands and a minimal redacted configuration shape.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and safe error output
+    validations:
+      required: true

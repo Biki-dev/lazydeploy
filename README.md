@@ -10,7 +10,21 @@ The project is under active Stage 1 development. Provider behavior and capabilit
 
 ## Install and run
 
-A Rust toolchain with Cargo is required.
+For a released version, install from crates.io with Cargo:
+
+```bash
+cargo install lazydeploy
+lazydeploy --help
+```
+
+To install a prebuilt release binary when [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) is available:
+
+```bash
+cargo binstall lazydeploy
+lazydeploy --help
+```
+
+For local development, a Rust toolchain with Cargo is required:
 
 ```bash
 cargo install --path .

@@ -1,7 +1,10 @@
 name: Pull request labels
 
 on:
-  pull_request_target:
+  # Public repositories may have pull_request_target blocked by GitHub policy.
+  # This workflow does not check out or execute pull-request code, so the
+  # read-only pull_request event is the safer compatible trigger.
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -19,6 +22,15 @@ jobs:
         with:
           script: |
             const pr = context.payload.pull_request;
+
+            // Fork PRs receive a read-only token under pull_request. GitHub
+            // does not allow them to create or modify labels, so keep this
+            // check green and leave a clear warning instead of failing it.
+            if (pr.head.repo?.fork) {
+              core.warning('Skipping automatic labels for a fork PR because its pull_request token is read-only.');
+              return;
+            }
+
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
               repo: context.repo.repo,

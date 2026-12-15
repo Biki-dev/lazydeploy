@@ -24,6 +24,14 @@ cargo binstall lazydeploy
 lazydeploy --help
 ```
 
+To remove a Cargo-installed or cargo-binstall-installed copy:
+
+```bash
+cargo uninstall lazydeploy
+```
+
+`cargo-binstall` installs prebuilt binaries; `cargo uninstall` is the command used to remove the Cargo-installed executable.
+
 For local development, a Rust toolchain with Cargo is required:
 
 ```bash

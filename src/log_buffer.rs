@@ -108,7 +108,8 @@ impl LogBuffer {
         hasher.update(b"\0");
         hasher.update(entry.message.as_bytes());
         let digest = hasher.finalize();
-        format!("h:{:x}", digest)
+        let digest_hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("h:{digest_hex}")
     }
 
     fn record_seen(&mut self, key: String) -> bool {

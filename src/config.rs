@@ -97,6 +97,22 @@ impl AccountConfig {
     }
 }
 
+#[cfg(windows)]
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let drive = std::env::var_os("HOMEDRIVE")?;
+            let path = std::env::var_os("HOMEPATH")?;
+            Some(PathBuf::from(drive).join(path))
+        })
+}
+
+#[cfg(not(windows))]
+fn home_dir() -> Option<PathBuf> {
+    dirs_sys::home_dir()
+}
+
 /// Resolve platform config directory (`$XDG_CONFIG_HOME/lazydeploy` or `~/.config/lazydeploy`).
 pub fn config_dir() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
@@ -105,13 +121,17 @@ pub fn config_dir() -> PathBuf {
         }
     }
     #[cfg(target_os = "macos")]
-    if let Some(home) = dirs_sys::home_dir() {
+    if let Some(home) = home_dir() {
         return home
             .join("Library")
             .join("Application Support")
             .join("lazydeploy");
     }
-    dirs_sys::home_dir()
+    #[cfg(windows)]
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return PathBuf::from(appdata).join("lazydeploy");
+    }
+    home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".config")
         .join("lazydeploy")
@@ -129,13 +149,17 @@ pub fn data_dir() -> PathBuf {
         }
     }
     #[cfg(target_os = "macos")]
-    if let Some(home) = dirs_sys::home_dir() {
+    if let Some(home) = home_dir() {
         return home
             .join("Library")
             .join("Application Support")
             .join("lazydeploy");
     }
-    dirs_sys::home_dir()
+    #[cfg(windows)]
+    if let Some(local_appdata) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local_appdata).join("lazydeploy");
+    }
+    home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".local")
         .join("share")

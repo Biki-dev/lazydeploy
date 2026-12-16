@@ -167,6 +167,27 @@ fn follow_pauses_on_scroll_up_and_resumes_on_bottom_or_g() {
 }
 
 #[test]
+fn initial_live_log_fetch_blocks_duplicate_poll_until_completion() {
+    let deps = vec![sample_deployment(
+        ProviderKind::Render,
+        "dep-7c2e8f1x",
+        DeploymentStatus::Live,
+        true,
+    )];
+    let mut state = setup_history_state(200, deps);
+    let t0 = Instant::now();
+
+    let effects =
+        state.handle_event_with_clock(AppEvent::Tick, t0 + StdDuration::from_secs(3), Utc::now());
+    assert!(!effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::FetchLogs { .. })));
+
+    let hl = state.history_logs.as_ref().unwrap();
+    assert!(hl.live_poll_in_flight);
+}
+
+#[test]
 fn historical_deployment_refuses_follow_toggle_with_toast() {
     let deps = vec![sample_deployment(
         ProviderKind::Render,

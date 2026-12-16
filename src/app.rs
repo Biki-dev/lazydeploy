@@ -1405,6 +1405,7 @@ impl AppState {
             return Vec::new();
         }
         hl.active_log_req_id = req_id;
+        hl.live_poll_in_flight = true;
         hl.last_poll_trigger = self.now_inst;
         vec![Effect::FetchLogs {
             request_id: req_id,
@@ -1426,7 +1427,10 @@ impl AppState {
         let hl = self.history_logs.as_mut()?;
         let deployment = hl.active_deployment()?.clone();
         let target = hl.current_target()?;
-        if hl.is_waiting_for_live_runtime() || hl.is_never_went_live_runtime() {
+        if hl.live_poll_in_flight
+            || hl.is_waiting_for_live_runtime()
+            || hl.is_never_went_live_runtime()
+        {
             return None;
         }
         let since = hl.buffer.newest_entry().map(|e| e.timestamp);
@@ -1701,7 +1705,6 @@ impl AppState {
                 return Vec::new();
             }
             hl.backfill_in_flight = false;
-            hl.live_poll_in_flight = false;
             hl.active_backfill_req_id = None;
             match result {
                 Ok(page) => {

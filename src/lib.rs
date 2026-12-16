@@ -4,6 +4,7 @@ pub mod cli;
 pub mod config;
 pub mod doctor;
 pub mod domain;
+pub mod env;
 pub mod filter;
 pub mod log_buffer;
 pub mod providers;

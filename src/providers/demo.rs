@@ -7,6 +7,7 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
+use crate::env::EnvironmentVariable;
 use crate::providers::{BoxFuture, ProviderAdapter};
 
 pub fn demo_accounts() -> Vec<AccountConfig> {
@@ -305,6 +306,28 @@ impl ProviderAdapter for DemoAdapter {
                     has_older: false,
                 })
             }
+        })
+    }
+
+    fn list_environment_variables<'a>(
+        &'a self,
+        _account: &'a AccountConfig,
+        _service_id: &'a str,
+        environment: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<EnvironmentVariable>, ProviderError>> {
+        Box::pin(async move {
+            Ok(vec![
+                EnvironmentVariable {
+                    key: "APP_ENV".to_string(),
+                    value: environment.to_string(),
+                    sensitive: false,
+                },
+                EnvironmentVariable {
+                    key: "DEMO_TOKEN".to_string(),
+                    value: "demo-token-value".to_string(),
+                    sensitive: true,
+                },
+            ])
         })
     }
 }

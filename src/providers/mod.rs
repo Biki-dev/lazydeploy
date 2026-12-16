@@ -20,6 +20,7 @@ use crate::domain::{
     Deployment, DeploymentPage, LogMode, LogPage, LogQuery, ProviderCapabilities, ProviderError,
     ProviderKind, ServiceSummary,
 };
+use crate::env::EnvironmentVariable;
 use crate::redact::redact_text;
 
 #[derive(Debug, Deserialize)]
@@ -100,6 +101,54 @@ pub trait ProviderAdapter: Send + Sync {
         mode: LogMode,
         query: &'a LogQuery,
     ) -> BoxFuture<'a, Result<LogPage, ProviderError>>;
+
+    fn list_environment_variables<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service_id: &'a str,
+        environment: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<EnvironmentVariable>, ProviderError>> {
+        let provider = self.kind().slug();
+        let _ = (account, service_id, environment);
+        Box::pin(async move {
+            Err(ProviderError::Other {
+                message: format!("{provider} environment-variable management is not supported yet"),
+            })
+        })
+    }
+
+    fn set_environment_variable<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service_id: &'a str,
+        environment: &'a str,
+        key: &'a str,
+        value: &'a str,
+    ) -> BoxFuture<'a, Result<(), ProviderError>> {
+        let provider = self.kind().slug();
+        let _ = (account, service_id, environment, key, value);
+        Box::pin(async move {
+            Err(ProviderError::Other {
+                message: format!("{provider} environment-variable management is not supported yet"),
+            })
+        })
+    }
+
+    fn delete_environment_variable<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service_id: &'a str,
+        environment: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<(), ProviderError>> {
+        let provider = self.kind().slug();
+        let _ = (account, service_id, environment, key);
+        Box::pin(async move {
+            Err(ProviderError::Other {
+                message: format!("{provider} environment-variable management is not supported yet"),
+            })
+        })
+    }
 }
 
 /// Registry resolving `ProviderKind` to its concrete adapter implementation.

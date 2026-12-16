@@ -12,8 +12,9 @@ use crate::domain::{
     CapabilityState, Deployment, DeploymentPage, DeploymentStatus, LogEntry, LogLevel, LogMode,
     LogPage, LogQuery, ProviderCapabilities, ProviderError, ProviderKind, ServiceSummary,
 };
+use crate::env::EnvironmentVariable;
 use crate::providers::{
-    map_http_error, map_reqwest_error, require_token, BoxFuture, ProviderAdapter,
+    map_http_error, map_reqwest_error, parse_json, require_token, BoxFuture, ProviderAdapter,
 };
 
 const RENDER_API_BASE: &str = "https://api.render.com/v1";
@@ -360,6 +361,136 @@ impl ProviderAdapter for RenderAdapter {
             })
         })
     }
+
+    fn list_environment_variables<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service_id: &'a str,
+        _environment: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<EnvironmentVariable>, ProviderError>> {
+        Box::pin(async move {
+            let token = require_token(account)?;
+            let url = Url::parse(&format!("{RENDER_API_BASE}/services/{service_id}/env-vars"))
+                .map_err(|e| ProviderError::Other {
+                    message: e.to_string(),
+                })?;
+            let resp = self
+                .client
+                .get(url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .map_err(map_reqwest_error)?;
+            let status = resp.status();
+            let headers = resp.headers().clone();
+            let text = resp.text().await.map_err(map_reqwest_error)?;
+            if !status.is_success() {
+                return Err(map_http_error(status, &headers, &text));
+            }
+            let raw: Vec<RenderEnvironmentVariable> =
+                parse_json(ProviderKind::Render, "list environment variables", &text)?;
+            Ok(raw
+                .into_iter()
+                .map(|v| EnvironmentVariable {
+                    key: v.key,
+                    value: v.value.unwrap_or_default(),
+                    sensitive: v.is_secret.unwrap_or(true),
+                })
+                .collect())
+        })
+    }
+
+    fn set_environment_variable<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service_id: &'a str,
+        _environment: &'a str,
+        key: &'a str,
+        value: &'a str,
+    ) -> BoxFuture<'a, Result<(), ProviderError>> {
+        Box::pin(async move {
+            let token = require_token(account)?;
+            let base = format!("{RENDER_API_BASE}/services/{service_id}/env-vars");
+            let list = self
+                .client
+                .get(&base)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(map_reqwest_error)?;
+            let list_status = list.status();
+            let list_headers = list.headers().clone();
+            let list_text = list.text().await.map_err(map_reqwest_error)?;
+            if !list_status.is_success() {
+                return Err(map_http_error(list_status, &list_headers, &list_text));
+            }
+            let existing: Vec<RenderEnvironmentVariable> = parse_json(
+                ProviderKind::Render,
+                "list environment variables",
+                &list_text,
+            )?;
+            let (method, url) = if existing.iter().any(|item| item.key == key) {
+                ("update", format!("{base}/{key}"))
+            } else {
+                ("create", base)
+            };
+            let resp = if method == "update" {
+                self.client
+                    .put(url)
+                    .bearer_auth(&token)
+                    .json(&serde_json::json!({"value": value}))
+                    .send()
+                    .await
+            } else {
+                self.client
+                    .post(url)
+                    .bearer_auth(&token)
+                    .json(&serde_json::json!({"key": key, "value": value}))
+                    .send()
+                    .await
+            }
+            .map_err(map_reqwest_error)?;
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(());
+            }
+            let headers = resp.headers().clone();
+            let text = resp.text().await.map_err(map_reqwest_error)?;
+            Err(map_http_error(status, &headers, &text))
+        })
+    }
+
+    fn delete_environment_variable<'a>(
+        &'a self,
+        account: &'a AccountConfig,
+        service_id: &'a str,
+        _environment: &'a str,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<(), ProviderError>> {
+        Box::pin(async move {
+            let token = require_token(account)?;
+            let url = Url::parse(&format!(
+                "{RENDER_API_BASE}/services/{service_id}/env-vars/{key}"
+            ))
+            .map_err(|e| ProviderError::Other {
+                message: e.to_string(),
+            })?;
+            let resp = self
+                .client
+                .delete(url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .map_err(map_reqwest_error)?;
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(());
+            }
+            let headers = resp.headers().clone();
+            let text = resp.text().await.map_err(map_reqwest_error)?;
+            Err(map_http_error(status, &headers, &text))
+        })
+    }
 }
 
 impl RenderAdapter {
@@ -514,6 +645,14 @@ struct RenderOwnerWrapper {
 #[derive(Deserialize)]
 struct RenderOwner {
     id: String,
+}
+
+#[derive(Deserialize)]
+struct RenderEnvironmentVariable {
+    key: String,
+    value: Option<String>,
+    #[serde(rename = "isSecret")]
+    is_secret: Option<bool>,
 }
 
 #[cfg(test)]

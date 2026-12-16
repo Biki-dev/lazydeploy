@@ -279,6 +279,7 @@ pub struct HistoryLogsState {
     pub deploy_load_error: Option<String>,
     pub active_deployment_idx: usize,
     pub active_deploy_req_id: RequestId,
+    pub active_status_refresh_req_id: Option<RequestId>,
     pub active_load_more_req_id: Option<RequestId>,
 
     // Log viewer
@@ -328,6 +329,7 @@ impl HistoryLogsState {
             deploy_load_error: None,
             active_deployment_idx: 0,
             active_deploy_req_id: RequestId(0),
+            active_status_refresh_req_id: None,
             active_load_more_req_id: None,
             mode: default_mode,
             buffer: LogBuffer::new(max_log_lines),
@@ -706,6 +708,7 @@ impl AppState {
                         }
 
                         if is_building
+                            && hl.active_status_refresh_req_id.is_none()
                             && self.now_inst.duration_since(hl.last_status_check)
                                 >= Duration::from_secs(2)
                         {
@@ -724,6 +727,7 @@ impl AppState {
                     let req_id = self.next_request_id();
                     if let Some(hl) = &mut self.history_logs {
                         hl.active_deploy_req_id = req_id;
+                        hl.active_status_refresh_req_id = Some(req_id);
                         effects.push(Effect::FetchDeployments {
                             request_id: req_id,
                             service: hl.service.clone(),
@@ -1617,6 +1621,10 @@ impl AppState {
             return Vec::new();
         }
 
+        let is_status_refresh = hl.active_status_refresh_req_id == Some(request_id);
+        if is_status_refresh {
+            hl.active_status_refresh_req_id = None;
+        }
         if hl.active_deploy_req_id != request_id {
             return Vec::new();
         }

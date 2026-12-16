@@ -625,6 +625,12 @@ fn building_to_live_transition_updates_history_and_starts_runtime() {
         })
         .unwrap();
 
+    let overlapping =
+        state.handle_event_with_clock(AppEvent::Tick, t0 + StdDuration::from_secs(6), Utc::now());
+    assert!(!overlapping
+        .iter()
+        .any(|effect| matches!(effect, Effect::FetchDeployments { .. })));
+
     let effs2 = state.handle_event_with_clock(
         AppEvent::DeploymentsLoaded {
             request_id: dep_req,

@@ -1,6 +1,10 @@
 use chrono::{DateTime, Utc};
 use reqwest::Client;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 use url::Url;
 
 use crate::config::AccountConfig;
@@ -16,11 +20,15 @@ const RENDER_API_BASE: &str = "https://api.render.com/v1";
 
 pub struct RenderAdapter {
     client: Client,
+    owner_cache: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl RenderAdapter {
     pub fn new(client: Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            owner_cache: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 }
 
@@ -260,7 +268,7 @@ impl ProviderAdapter for RenderAdapter {
                 if service.project.starts_with("tea-") || service.project.starts_with("usr-") {
                     Some(service.project.clone())
                 } else {
-                    self.fetch_default_owner_id(&token).await
+                    self.cached_default_owner_id(account, &token).await
                 };
 
             let mut url = Url::parse(&format!("{RENDER_API_BASE}/logs")).map_err(|e| {
@@ -355,6 +363,24 @@ impl ProviderAdapter for RenderAdapter {
 }
 
 impl RenderAdapter {
+    async fn cached_default_owner_id(
+        &self,
+        account: &AccountConfig,
+        token: &str,
+    ) -> Option<String> {
+        let mut cache = self.owner_cache.lock().await;
+        let key = owner_cache_key(account, token);
+        if let Some(owner_id) = cache.get(&key) {
+            return Some(owner_id.clone());
+        }
+
+        let owner_id = self.fetch_default_owner_id(token).await;
+        if let Some(owner_id) = &owner_id {
+            cache.insert(key, owner_id.clone());
+        }
+        owner_id
+    }
+
     async fn fetch_default_owner_id(&self, token: &str) -> Option<String> {
         let url = Url::parse(&format!("{RENDER_API_BASE}/owners?limit=1")).ok()?;
         let resp = self.client.get(url).bearer_auth(token).send().await.ok()?;
@@ -364,6 +390,17 @@ impl RenderAdapter {
         let items: Vec<RenderOwnerWrapper> = resp.json().await.ok()?;
         items.into_iter().next().map(|w| w.owner.id)
     }
+}
+
+fn owner_cache_key(account: &AccountConfig, token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    let fingerprint = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("{}:{fingerprint}", account.name)
 }
 
 async fn fetch_latest_render_deploy(
@@ -512,5 +549,26 @@ mod tests {
             parsed.logs[1].attributes.as_ref().unwrap().level.as_deref(),
             Some("warn")
         );
+    }
+
+    #[test]
+    fn owner_cache_key_is_scoped_to_account_and_token() {
+        let account = AccountConfig {
+            provider: ProviderKind::Render,
+            name: "render-prod".to_string(),
+            token: None,
+            token_env: None,
+            team_id: None,
+            org_slug: None,
+        };
+        let same_account = owner_cache_key(&account, "token-a");
+        assert_eq!(same_account, owner_cache_key(&account, "token-a"));
+        assert_ne!(same_account, owner_cache_key(&account, "token-b"));
+
+        let other_account = AccountConfig {
+            name: "render-staging".to_string(),
+            ..account
+        };
+        assert_ne!(same_account, owner_cache_key(&other_account, "token-a"));
     }
 }

@@ -1,8 +1,29 @@
 # lazydeploy
-
 `lazydeploy` is a local-first deployment operations cockpit for [Vercel](https://vercel.com), [Render](https://render.com), [Fly.io](https://fly.io), and [Railway](https://railway.app). It is written in Rust and uses [Ratatui](https://ratatui.rs) for the terminal UI.
 
 The project brings service status, deployment history, build/runtime logs, filtering, and provider diagnostics into one keyboard-driven interface. It is designed to remain free to build and use: provider API access is performed from your machine and no hosted control plane is required.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img width="1722" height="955" alt="Screenshot From 2026-12-09 20-14-00" src="https://github.com/user-attachments/assets/d5b6710a-91a6-44e8-97ba-f0102f54ac37" />
+      <br />
+      <sub><b>Overview &amp; Service Status</b> — Terminal UI dashboard view</sub>
+    </td>
+    <td width="50%">
+      <img width="1722" height="955" alt="Screenshot From 2026-12-09 20-14-09" src="https://github.com/user-attachments/assets/93d4fc98-ddc9-46da-a5c6-381c94122849" />
+      <br />
+      <sub><b>Deployments &amp; Filtering</b> — Deployment history and views</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <img width="1722" height="955" alt="Screenshot From 2026-12-09 20-14-19" src="https://github.com/user-attachments/assets/5896d512-0cab-4a78-b734-636ebb5418e2" />
+      <br />
+      <sub><b>Logs &amp; Provider Diagnostics</b> — Build/runtime output and health checks</sub>
+    </td>
+  </tr>
+</table>
 
 ## Status
 

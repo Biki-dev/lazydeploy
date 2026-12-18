@@ -1,6 +1,6 @@
 [package]
 name = "lazydeploy"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Local-first deployment operations cockpit for Vercel, Render, Fly.io, and Railway"
 license = "MIT OR Apache-2.0"

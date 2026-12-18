@@ -40,6 +40,32 @@ The first public release of lazydeploy: a local-first Ratatui cockpit for viewin
 - Run `lazydeploy doctor` after configuring credentials to identify unavailable providers before opening the TUI.
 - Use the documented configuration examples in `README.md`; do not commit local configuration or tokens.
 
+---
+
+## [0.1.1] - 2026-12-18
+
+Performance and release-automation patch. There are no configuration changes and no migration steps.
+
+### Added
+
+- Releases now publish to crates.io automatically when a stable (non-prerelease) `v*` tag is pushed. (#19)
+
+### Changed
+
+- Live log polling now serializes fetches, so a new log request is not started while one is still in flight. (#25)
+- Deployment status refreshes for in-progress builds no longer overlap; a new refresh waits for the previous one to finish. (#24)
+- The Render adapter caches the default owner lookup during log polling, keyed by account name and a hash of the token, which removes a repeated `/owners` API call on every poll. (#23)
+
+### Fixed
+
+- Pull request labeling now works for public repositories. (#22)
+- Restored startup of the PR label workflow. (#21)
+
+### Documentation
+
+- Documented the `cargo uninstall` command. (#20)
+- Added terminal UI screenshots to the README, covering the dashboard, deployment history, and logs. (#27)
+
 ## Unreleased
 
 - See merged pull requests and the repository roadmap for current development work.

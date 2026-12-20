@@ -243,7 +243,7 @@ fn snapshot_stage1_normal_following() {
         LogMode::Runtime,
     );
     let screen = render_to_string(&mut state, 86, 34);
-    assert!(screen.contains("lazydeploy v0.1.0"));
+    assert!(screen.contains(concat!("lazydeploy v", env!("CARGO_PKG_VERSION"))));
     assert!(screen.contains("read-only · history and logs"));
     assert!(screen.contains("‹ esc  services › Render › api / prod"));
     assert!(screen.contains("── deployments"));

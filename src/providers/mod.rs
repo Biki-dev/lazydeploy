@@ -170,7 +170,7 @@ pub fn build_http_client() -> Client {
     Client::builder()
         .timeout(Duration::from_secs(12))
         .connect_timeout(Duration::from_secs(5))
-        .user_agent("lazydeploy/0.1.0")
+        .user_agent(concat!("lazydeploy/", env!("CARGO_PKG_VERSION")))
         .build()
         .unwrap_or_else(|_| Client::new())
 }

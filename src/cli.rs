@@ -10,7 +10,7 @@ use crate::domain::ProviderKind;
 #[derive(Debug, Parser)]
 #[command(
     name = "lazydeploy",
-    version = "0.1.0",
+    version,
     about = "Local-first deployment operations cockpit for Vercel, Render, Fly.io, and Railway"
 )]
 pub struct Cli {

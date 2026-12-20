@@ -95,7 +95,10 @@ pub fn render_header(
         .unwrap_or_else(|| "--ms".to_string());
     let line = Line::from(vec![
         Span::styled("lazydeploy ", theme.key_style()),
-        Span::styled("v0.1.0 · ", theme.dim_style()),
+        Span::styled(
+            concat!("v", env!("CARGO_PKG_VERSION"), " · "),
+            theme.dim_style(),
+        ),
         Span::styled(format!("● {latency_str}"), theme.acc_style()),
         Span::styled(" · ", theme.dim_style()),
         Span::styled("read-only", theme.fg_style()),
